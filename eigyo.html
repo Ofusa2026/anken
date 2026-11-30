@@ -344,7 +344,7 @@ tr.row-over:hover,tr.row-soon:hover{background:#fde8e8;}
     <div>
       <h1 class="page-title">営業管理システム</h1>
       <div class="page-subtitle">登録支援機関登録簿ベースの新規開拓リスト</div>
-      <div class="ver">ver.20261130.01</div>
+      <div class="ver">ver.20261130.02</div>
     </div>
     <div class="toolbar" style="display:none;"></div>
   </div>
@@ -6426,6 +6426,17 @@ function renderSeminarList(){
 /* ver.20261130.01: 絞り込み（ステータス・出欠・支援人数・架電状況・RSO案内） */
 var _semF=(function(){ try{ return JSON.parse(localStorage.getItem('semFilter')||'null')||{}; }catch(e){ return {}; } })();
 if(!_semF.st) _semF.st=[];
+// ver.20261130.02: 出欠で絞る（前の「参加のみ」チェックは attended に引き継ぐ。初めて開いたときも「参加した会社」から）
+if(_semF.att===undefined){ _semF.att = (_semF.attend===false)?'all':'attended'; }
+delete _semF.attend;
+function semAttKind(a){
+  a=String(a||'').trim();
+  if(!a || a==='申込') return 'applied';
+  if(semIsAbsent(a)) return 'absent';
+  if(/参加予定/.test(a)) return 'planned';
+  if(/参加/.test(a)) return 'attended';
+  return 'applied';
+}
 function semFSave(){ try{ localStorage.setItem('semFilter',JSON.stringify(_semF)); }catch(e){} }
 function semStatusOf(x){ return x._lead ? (x._lead.status||'') : '（未登録）'; }
 function semIsSmall(x){ return /50名以下/.test(x.scale||''); }
@@ -6440,8 +6451,11 @@ var SEM_CALL_STATE_LABEL={none:'架電なし',miss:'不通・不在',talked:'話
 function semFiltered(d){
   return d.filter(function(x){
     if(_semF.st.length && _semF.st.indexOf(semStatusOf(x))<0) return false;
-    if(_semF.attend && semIsAbsent(x.attendance)) return false;
-    if(_semF.attend && !/参加/.test(x.attendance||'')) return false;
+    var ak=semAttKind(x.attendance);
+    if(_semF.att==='attended' && ak!=='attended') return false;
+    if(_semF.att==='attplan' && ak!=='attended' && ak!=='planned') return false;
+    if(_semF.att==='applied' && ak!=='applied') return false;
+    if(_semF.att==='absent' && ak!=='absent') return false;
     if(_semF.over50 && semIsSmall(x)) return false;
     if(_semF.call && _semF.call!=='all' && semCallState(x)!==_semF.call) return false;
     if(_semF.rso==='unsent' && (!x._lead || x._lead.fu_rso_sent_at)) return false;
@@ -6460,11 +6474,11 @@ function semRenderFilter(d){
     + chip(!_semF.st.length,'すべて','semFSt(null)')
     + sts.map(function(s){ return chip(_semF.st.indexOf(s)>=0, esc(s)+' '+cnt[s], "semFSt('"+esc(s)+"')"); }).join('')
     + '</div><div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;font-size:12px;margin-top:6px;">'
-    + '<label style="cursor:pointer;"><input type="checkbox"'+(_semF.attend?' checked':'')+' onchange="_semF.attend=this.checked;semFSave();renderSeminarList();"> 参加のみ</label>'
+    + '<span><span class="sub">出欠：</span>'+sel('a','att',[['all','すべて'],['attended','参加した会社だけ（不参加・申込のみ・参加予定を除く）'],['attplan','参加＋参加予定'],['applied','申込のみ'],['absent','不参加']])+'</span>'
     + '<label style="cursor:pointer;"><input type="checkbox"'+(_semF.over50?' checked':'')+' onchange="_semF.over50=this.checked;semFSave();renderSeminarList();"> 支援人数50名以下を除く</label>'
     + '<span><span class="sub">架電：</span>'+sel('c','call',[['all','すべて'],['none','架電なし'],['miss','不通・不在'],['talked','話せた']])+'</span>'
     + '<span><span class="sub">RSO案内：</span>'+sel('r','rso',[['all','すべて'],['unsent','未送付'],['sent','送付済']])+'</span>'
-    + '<a href="javascript:void(0)" onclick="_semF={st:[]};semFSave();renderSeminarList();" class="sub" style="font-size:12px;">条件をクリア</a>'
+    + '<a href="javascript:void(0)" onclick="_semF={st:[],att:\'all\'};semFSave();renderSeminarList();" class="sub" style="font-size:12px;">条件をクリア</a>'
     + '</div>';
 }
 function semFSt(s){
