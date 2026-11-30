@@ -344,7 +344,7 @@ tr.row-over:hover,tr.row-soon:hover{background:#fde8e8;}
     <div>
       <h1 class="page-title">営業管理システム</h1>
       <div class="page-subtitle">登録支援機関登録簿ベースの新規開拓リスト</div>
-      <div class="ver">ver.20261126.03</div>
+      <div class="ver">ver.20261130.01</div>
     </div>
     <div class="toolbar" style="display:none;"></div>
   </div>
@@ -6327,9 +6327,10 @@ function openSeminar(){
     +     '<select id="semSelect" onchange="_semSel=this.value;loadSeminarList();" style="min-width:200px;"><option value="">読み込み中…</option></select>'
     +     '<a id="semSrc" class="sub" target="_blank" rel="noopener" style="font-size:12px;display:none;">📄 元の回答シート</a>'
     +   '</div>'
-    +   '<button class="btn btn-sm" onclick="exportSeminarCsv()">⬇ CSV</button>'
+    +   '<div style="display:flex;gap:6px;flex-wrap:wrap;"><button class="btn btn-sm" onclick="semMailBulk()" style="background:#faf5ff;border-color:#d6bcfa;color:#6b46c1;font-weight:700;">✉ 表示中の会社のRSO案内文</button><button class="btn btn-sm" onclick="exportSeminarCsv()">⬇ CSV</button></div>'   // ver.20261130.01
     + '</div>'
-    + '<div id="semSummary" class="sub" style="margin-bottom:10px;font-size:13px;"></div>'
+    + '<div id="semSummary" class="sub" style="margin-bottom:8px;font-size:13px;"></div>'
+    + '<div id="semFilter" style="margin-bottom:10px;"></div>'   // ver.20261130.01: ステータス等で絞り込み
     + '<div id="semList">読み込み中…</div></div>';
   switchMain('seminar');
   _sb.from('eigyo_seminars').select('*').order('held_on',{ascending:false}).then(function(r){
@@ -6364,7 +6365,7 @@ function loadSeminarList(){
     if(!regs.length){ done([],[]); return; }
     // ver.20261115.01: 支援者数・電話・最新の架電メモも取得（セミナー一覧から架電できるように）
     Promise.all([
-      _sb.from('eigyo_leads').select('reg_no,name,status,lead_rank,staff,supporter_count,tel').in('reg_no',regs),
+      _sb.from('eigyo_leads').select('reg_no,name,status,lead_rank,staff,supporter_count,tel,fu_rso_sent_at,no_mail').in('reg_no',regs),
       _sb.from('eigyo_notes').select('reg_no,note_date,body,author,id,status_to').eq('kind','架電').in('reg_no',regs).order('note_date',{ascending:false}).order('id',{ascending:false})
     ]).then(function(R){ done(R[0].data||[], R[1].data||[]); });
   });
@@ -6376,7 +6377,11 @@ function renderSeminarList(){
   var cos={}, attend=0, linked=0;
   d.forEach(function(x){ cos[x.company]=1; if(!semIsAbsent(x.attendance)) attend++; if(x._lead) linked++; });
   el('semSummary').innerHTML='申込 <b>'+d.length+'</b>件 ／ 会社数 <b>'+Object.keys(cos).length+'</b>社 ／ 参加（予定含む） <b>'+attend+'</b>件 ／ 営業リスト紐付け <b>'+linked+'</b>件';
-  if(!d.length){ box.innerHTML='<div class="sub" style="padding:10px 0;">申込データがありません。</div>'; return; }
+  if(!d.length){ el('semFilter').innerHTML=''; box.innerHTML='<div class="sub" style="padding:10px 0;">申込データがありません。</div>'; return; }
+  semRenderFilter(d);
+  var total=d.length; d=semFiltered(d);
+  if(d.length!==total) el('semSummary').innerHTML+=' ／ 絞り込み後 <b style="color:#6b46c1;">'+d.length+'</b>件';
+  if(!d.length){ box.innerHTML='<div class="sub" style="padding:10px 0;">条件に合う会社がありません。</div>'; return; }
   var all=(_semSel==='all');
   var th='padding:6px 8px;', td='padding:6px 8px;vertical-align:top;';
   var rows=d.map(function(x){
@@ -6395,6 +6400,9 @@ function renderSeminarList(){
         + (C?'<div class="sub" style="font-size:11px;margin-top:3px;max-width:220px;" title="'+esc(C.body||'')+'">'+esc((C.note_date||'').slice(5).replace('-','/'))+(C.author?' '+esc(C.author):'')+'：'+esc(String(C.body||'').slice(0,30))+'</div>':'')
         + (x._calls&&x._calls.length>1?'<details style="margin-top:3px;max-width:240px;"><summary style="cursor:pointer;font-size:11px;color:#1d4ed8;">過去の架電 '+(x._calls.length-1)+'件</summary>'+semCallHistHtml(x._calls.slice(1),true)+'</details>':'')
       : '<span class="sub" style="font-size:11px;">営業リスト未登録</span>';
+    // ver.20261130.01: RSO案内文
+    if(x.email) callHtml += '<div style="margin-top:4px;"><button class="btn btn-sm" onclick="semMailOpen('+d.indexOf(x)+')" style="white-space:nowrap;background:#faf5ff;border-color:#d6bcfa;color:#6b46c1;font-weight:700;">✉ RSO案内文</button>'
+        + (L&&L.fu_rso_sent_at?' <span class="sub" style="font-size:10.5px;color:#6b46c1;white-space:nowrap;">📨送付済 '+esc(semMd(String(L.fu_rso_sent_at).slice(0,10)))+'</span>':'')+'</div>';
     return '<tr style="border-bottom:1px solid var(--line);'+(absent?'opacity:.55;':'')+'">'
       + (all?'<td style="'+td+'white-space:nowrap;">'+esc(semMap[x.seminar_id]?semLabel(semMap[x.seminar_id]):x.seminar_id)+'</td>':'')
       + '<td class="sub" style="'+td+'white-space:nowrap;">'+esc(ds)+'</td>'
@@ -6414,6 +6422,152 @@ function renderSeminarList(){
     + (all?'<th style="'+th+'">セミナー</th>':'')
     + '<th style="'+th+'">申込日</th><th style="'+th+'">会社名</th><th style="'+th+'">支援人数</th><th style="'+th+'">ステータス</th><th style="'+th+'">電話</th><th style="'+th+'">架電</th><th style="'+th+'">出席者</th><th style="'+th+'">出欠</th><th style="'+th+'">メール</th><th style="'+th+'">メモ</th>'
     + '</tr></thead><tbody>'+rows+'</tbody></table></div>';
+}
+/* ver.20261130.01: 絞り込み（ステータス・出欠・支援人数・架電状況・RSO案内） */
+var _semF=(function(){ try{ return JSON.parse(localStorage.getItem('semFilter')||'null')||{}; }catch(e){ return {}; } })();
+if(!_semF.st) _semF.st=[];
+function semFSave(){ try{ localStorage.setItem('semFilter',JSON.stringify(_semF)); }catch(e){} }
+function semStatusOf(x){ return x._lead ? (x._lead.status||'') : '（未登録）'; }
+function semIsSmall(x){ return /50名以下/.test(x.scale||''); }
+// 架電状況：セミナー開催日以降の架電で判定
+function semCallState(x){
+  var sm=(_seminars.filter(function(s){ return s.id===x.seminar_id; })[0]||{}).held_on||'';
+  var cs=(x._calls||[]).filter(function(n){ return !sm || String(n.note_date||'')>=sm; });
+  if(!cs.length) return 'none';
+  return /不通|不在|折り返し|留守|つながら|繋がら|電話中/.test(cs[0].body||'') ? 'miss' : 'talked';
+}
+var SEM_CALL_STATE_LABEL={none:'架電なし',miss:'不通・不在',talked:'話せた'};
+function semFiltered(d){
+  return d.filter(function(x){
+    if(_semF.st.length && _semF.st.indexOf(semStatusOf(x))<0) return false;
+    if(_semF.attend && semIsAbsent(x.attendance)) return false;
+    if(_semF.attend && !/参加/.test(x.attendance||'')) return false;
+    if(_semF.over50 && semIsSmall(x)) return false;
+    if(_semF.call && _semF.call!=='all' && semCallState(x)!==_semF.call) return false;
+    if(_semF.rso==='unsent' && (!x._lead || x._lead.fu_rso_sent_at)) return false;
+    if(_semF.rso==='sent' && !(x._lead && x._lead.fu_rso_sent_at)) return false;
+    return true;
+  });
+}
+function semRenderFilter(d){
+  var box=el('semFilter'); if(!box) return;
+  var cnt={}; d.forEach(function(x){ var s=semStatusOf(x); cnt[s]=(cnt[s]||0)+1; });
+  var sts=STATUSES.filter(function(s){ return cnt[s]; }).concat(Object.keys(cnt).filter(function(s){ return STATUSES.indexOf(s)<0; }));
+  var chip=function(on,label,js){ return '<button class="btn btn-sm" onclick="'+js+'" style="font-size:12px;padding:3px 9px;'+(on?'background:#6b46c1;border-color:#6b46c1;color:#fff;font-weight:700;':'')+'">'+label+'</button>'; };
+  var sel=function(id,key,opts){ return '<select onchange="_semF.'+key+'=this.value;semFSave();renderSeminarList();" style="font-size:12px;padding:3px 6px;">'+opts.map(function(o){ return '<option value="'+o[0]+'"'+((_semF[key]||'all')===o[0]?' selected':'')+'>'+o[1]+'</option>'; }).join('')+'</select>'; };
+  box.innerHTML='<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px;">'
+    + '<span class="sub">ステータス：</span>'
+    + chip(!_semF.st.length,'すべて','semFSt(null)')
+    + sts.map(function(s){ return chip(_semF.st.indexOf(s)>=0, esc(s)+' '+cnt[s], "semFSt('"+esc(s)+"')"); }).join('')
+    + '</div><div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;font-size:12px;margin-top:6px;">'
+    + '<label style="cursor:pointer;"><input type="checkbox"'+(_semF.attend?' checked':'')+' onchange="_semF.attend=this.checked;semFSave();renderSeminarList();"> 参加のみ</label>'
+    + '<label style="cursor:pointer;"><input type="checkbox"'+(_semF.over50?' checked':'')+' onchange="_semF.over50=this.checked;semFSave();renderSeminarList();"> 支援人数50名以下を除く</label>'
+    + '<span><span class="sub">架電：</span>'+sel('c','call',[['all','すべて'],['none','架電なし'],['miss','不通・不在'],['talked','話せた']])+'</span>'
+    + '<span><span class="sub">RSO案内：</span>'+sel('r','rso',[['all','すべて'],['unsent','未送付'],['sent','送付済']])+'</span>'
+    + '<a href="javascript:void(0)" onclick="_semF={st:[]};semFSave();renderSeminarList();" class="sub" style="font-size:12px;">条件をクリア</a>'
+    + '</div>';
+}
+function semFSt(s){
+  if(s===null) _semF.st=[];
+  else { var i=_semF.st.indexOf(s); if(i<0) _semF.st.push(s); else _semF.st.splice(i,1); }
+  semFSave(); renderSeminarList();
+}
+/* ver.20261130.01: セミナー後のRSO案内文（宛名・担当者・会場を差し込み。電話不通の会社は不通用の文） */
+var SEM_RSO_SUBJECT='【セミナーご参加の皆さま限定】支援管理システム「RSO」デモ環境のご案内（大房行政書士法人）';
+function semMailPerson(x){
+  var ns=String(x.attendees||'').split(/[、,，\/／]/).map(function(t){ return t.replace(/(の)?[0-9０-９]+名$/,'').trim(); }).filter(function(t){ return t; });
+  return ns[0]||'ご担当者';
+}
+function semVenue(x){ var s=_seminars.filter(function(z){ return z.id===x.seminar_id; })[0]; return s? s.place+'会場' : ''; }
+function semMailBody(x,kind,person,sender){
+  var co=(x._lead&&x._lead.name)||x.company||'';
+  var miss = kind==='miss';
+  return co+'\n'+(person||'ご担当者')+'様\n\nお世話になっております。\n大房行政書士法人の'+(sender||'亀谷')+'でございます。\n\n'
+    + '先日は、弊社の監査セミナー（'+semVenue(x)+'）にご参加いただき、誠にありがとうございました。\n'
+    + (miss?'先日お電話を差し上げましたが、ご不在のようでしたので、メールにてご案内いたします。\n':'')
+    + '\nセミナーにご参加いただいた登録支援機関様に限り、\n弊社の支援管理システム「RSO」のデモ環境を特別にお送りしております。\n\n'
+    + '■ RSOでできること\n・運用要領で求められる帳簿（14種）をボタン1つで作成\n・帳簿を出す前に、足りない記録を自動でお知らせ\n・定期面談（3か月ごと）や在留期限などの期限を一覧で管理\n・随時届出の提出先・必要書類・期限（14日以内）をご案内\n\n'
+    + 'セミナーでお話しした監査の準備が、日々の支援記録からそのまま整う仕組みです。\n\n'
+    + '■ デモ環境（すべて架空のデータです。ご自由にお試しください）\nURL：https://ofusa2026.github.io/rso/\nID：emo@dummy.example.com\nパスワード：Dm-51d6e499ff9\n※ 実際の人材・企業の情報は入力しないでください。\n\n'
+    + '■ ご利用条件\nRSOは、特定技能の入管申請を弊社にご依頼いただいている登録支援機関様に、無料でご利用いただいております。\n初期設定や、今お使いのExcel・管理表からのデータ移行も弊社で対応いたします。\n\n'
+    + 'システムや申請に関する詳しいご説明のお時間を別途、オンラインで設けさせていただくことも可能です。\nご興味がございましたら、ご都合のよい日時をいただけましたら幸いです。\n30分程度でご説明いたします。\n\n'
+    + '今後ともどうぞよろしくお願いいたします。\n\n大房行政書士法人\n'+(sender||'亀谷');
+}
+function semMailSender(){ try{ return localStorage.getItem('semMailSender')||'亀谷'; }catch(e){ return '亀谷'; } }
+function semCopy(text,msg){
+  if(navigator.clipboard){ navigator.clipboard.writeText(text).then(function(){ autosaveToast('✓ '+(msg||'コピーしました')); }, function(){ prompt('コピーできませんでした。手動でコピーしてください：',text); }); }
+  else prompt('コピーしてください：',text);
+}
+function semMailBox(){
+  var box=el('semMailBox');
+  if(!box){ box=document.createElement('div'); box.id='semMailBox'; box.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:9999;display:flex;align-items:center;justify-content:center;'; document.body.appendChild(box); }
+  box.style.display='flex'; return box;
+}
+function semMailClose(){ var b=el('semMailBox'); if(b) b.style.display='none'; }
+var _semMailCur=null;
+function semMailOpen(i){
+  var vis=semFiltered(_semRows); var x=vis[i]; if(!x) return; _semMailCur=x;
+  var kind=semCallState(x)==='miss'?'miss':'std', person=semMailPerson(x), sender=semMailSender();
+  var ns=String(x.attendees||'').split(/[、,，\/／]/).map(function(t){ return t.replace(/(の)?[0-9０-９]+名$/,'').trim(); }).filter(function(t){ return t; });
+  var box=semMailBox();
+  box.innerHTML='<div style="background:#fff;border-radius:12px;padding:18px 20px;width:min(640px,94vw);max-height:92vh;overflow-y:auto;box-shadow:0 10px 30px rgba(0,0,0,.25);">'
+    + '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><b style="font-size:15px;">✉ RSO案内文：'+esc(x.company)+'</b><button class="btn btn-sm" onclick="semMailClose()">✕</button></div>'
+    + '<div style="display:grid;grid-template-columns:70px 1fr;gap:6px 10px;align-items:center;font-size:13px;">'
+    +   '<label class="sub">文面</label><select id="smKind" onchange="semMailRefresh()"><option value="std"'+(kind==='std'?' selected':'')+'>セミナー後の案内（標準）</option><option value="miss"'+(kind==='miss'?' selected':'')+'>電話がつながらなかった会社向け</option></select>'
+    +   '<label class="sub">宛名</label><div><input id="smPerson" value="'+esc(person)+'" oninput="semMailRefresh()" style="width:180px;"> 様'+(ns.length>1?' <span class="sub" style="font-size:11px;">出席者：'+ns.map(function(n){ return '<a href="javascript:void(0)" onclick="el(\'smPerson\').value=\''+esc(n)+'\';semMailRefresh();">'+esc(n)+'</a>'; }).join('・')+'</span>':'')+'</div>'
+    +   '<label class="sub">送信者</label><input id="smSender" value="'+esc(sender)+'" oninput="semMailRefresh()" style="width:120px;">'
+    +   '<label class="sub">宛先</label><div><code>'+esc(x.email||'')+'</code> <button class="btn btn-sm" onclick="semCopy(\''+esc(x.email||'')+'\',\'宛先をコピーしました\')">コピー</button></div>'
+    +   '<label class="sub">件名</label><div style="font-size:12px;">'+esc(SEM_RSO_SUBJECT)+' <button class="btn btn-sm" onclick="semCopy(SEM_RSO_SUBJECT,\'件名をコピーしました\')">コピー</button></div>'
+    + '</div>'
+    + '<textarea id="smBody" rows="16" style="width:100%;box-sizing:border-box;margin-top:8px;font-size:12.5px;padding:8px;border:1px solid var(--line);border-radius:8px;font-family:inherit;"></textarea>'
+    + '<div style="display:flex;justify-content:space-between;gap:8px;margin-top:10px;flex-wrap:wrap;">'
+    +   '<button class="btn" onclick="semCopy(el(\'smBody\').value,\'本文をコピーしました\')" style="font-weight:700;">📋 本文をコピー</button>'
+    +   (x._lead?'<button class="btn btn-primary" onclick="semMailMarkSent()">📨 送ったので記録する</button>':'<span class="sub" style="font-size:12px;">営業リスト未登録のため記録できません</span>')
+    + '</div><div class="sub" style="font-size:11px;margin-top:6px;">「送ったので記録する」を押すと、対応履歴に「メール」で残し、RSO送付日・最終接触日を入れます。</div></div>';
+  semMailRefresh();
+}
+function semMailRefresh(){
+  var x=_semMailCur; if(!x) return;
+  var sd=el('smSender').value.trim(); try{ localStorage.setItem('semMailSender',sd); }catch(e){}
+  el('smBody').value=semMailBody(x, el('smKind').value, el('smPerson').value.trim(), sd);
+}
+function semMailMarkSent(){
+  var x=_semMailCur; if(!x||!x._lead) return;
+  var now=new Date().toISOString(), td=today(), kind=el('smKind').value, sd=el('smSender').value.trim()||null;
+  var rec={reg_no:x.reg_no, note_date:td, kind:'メール', author:sd, body:'セミナー後のRSO案内メールを送付（'+(kind==='miss'?'電話不通向け':'標準')+'）\n宛先：'+(x.email||'')+'（'+el('smPerson').value.trim()+'様）', status_to:null};
+  _sb.from('eigyo_notes').insert(rec).then(function(r){
+    if(r.error){ alert('保存エラー：'+r.error.message); return; }
+    _sb.from('eigyo_leads').update({fu_rso_sent_at:now, last_contact_date:td, updated_at:now}).eq('reg_no',x.reg_no).then(function(r2){
+      if(r2.error){ alert('保存エラー：'+r2.error.message); return; }
+      _semRows.forEach(function(y){ if(y.reg_no===x.reg_no && y._lead) y._lead.fu_rso_sent_at=now; });
+      if(typeof _PL!=='undefined') _PL.data=null;
+      semMailClose(); autosaveToast('✓ RSO案内の送付を記録しました'); renderSeminarList();
+    });
+  });
+}
+// 表示中（絞り込み後）の会社の案内文をまとめて
+function semMailBulk(){
+  var vis=semFiltered(_semRows||[]).filter(function(x){ return x.email; });
+  var seen={}; vis=vis.filter(function(x){ var k=x.reg_no||x.company; if(seen[k]) return false; seen[k]=1; return true; });
+  if(!vis.length){ alert('メールアドレスのある会社がありません'); return; }
+  var sender=semMailSender();
+  var all=vis.map(function(x,i){
+    var kind=semCallState(x)==='miss'?'miss':'std';
+    return '━━━━━━━━━━━━━━━━━━━━\n'+(i+1)+'. '+x.company+(kind==='miss'?'（電話不通向け）':'')+'\n━━━━━━━━━━━━━━━━━━━━\n宛先：'+x.email+'\n件名：'+SEM_RSO_SUBJECT+'\n\n'+semMailBody(x,kind,semMailPerson(x),sender)+'\n\n';
+  }).join('');
+  var box=semMailBox();
+  box.innerHTML='<div style="background:#fff;border-radius:12px;padding:18px 20px;width:min(760px,95vw);max-height:92vh;overflow-y:auto;box-shadow:0 10px 30px rgba(0,0,0,.25);">'
+    + '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><b style="font-size:15px;">✉ RSO案内文（'+vis.length+'社）</b><button class="btn btn-sm" onclick="semMailClose()">✕</button></div>'
+    + '<div class="sub" style="font-size:12px;margin-bottom:6px;">宛名は出席者の1人目です。違う人に送る会社は、一覧の「✉ RSO案内文」から1社ずつ直してください。電話がつながらなかった会社は自動で不通向けの文になります。</div>'
+    + '<textarea id="smBulk" rows="22" style="width:100%;box-sizing:border-box;font-size:12px;padding:8px;border:1px solid var(--line);border-radius:8px;font-family:inherit;">'+esc(all)+'</textarea>'
+    + '<div style="display:flex;gap:8px;margin-top:10px;justify-content:flex-end;">'
+    +   '<button class="btn" onclick="semCopy(el(\'smBulk\').value,\'まとめてコピーしました\')">📋 すべてコピー</button>'
+    +   '<button class="btn btn-primary" onclick="semMailDownload()">⬇ テキストで保存</button>'
+    + '</div></div>';
+}
+function semMailDownload(){
+  var t=el('smBulk').value, blob=new Blob([t],{type:'text/plain;charset=utf-8;'});
+  var a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='RSO案内文_'+(_semSel||'all')+'.txt'; document.body.appendChild(a); a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); },100);
 }
 function semDigits(t){ return String(t||'').replace(/[０-９]/g,function(c){ return String.fromCharCode(c.charCodeAt(0)-0xFEE0); }).replace(/[^0-9+]/g,''); }
 function semSetStatus(reg,v){
