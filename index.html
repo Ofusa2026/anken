@@ -7405,7 +7405,7 @@ try{
   window.addEventListener('unhandledrejection', function(ev){ __ofErr(ev && ev.reason, 'promise'); });
 }catch(_){}
 // ===== /エラー記録 =====
-var OFUSA_VERSION = 'ver.20261201.37';
+var OFUSA_VERSION = 'ver.20261201.38';
 var TOKUREI_CARD_DAYS = 21;   // ver.20261029.08: 期限の「⚖️ 特例期限」のカードと一覧に出す日数はここだけ（14日 → 21日）。起動直後にカードを描くので上に置く
 
 // ver.20260909.01: 「許可された在留期間」の選択肢（1ヶ月刻み・1ヶ月〜5年）＋その他。O-Link新規案件依頼の「現在の在留期間」と値の形式を統一し、intake流し込み値（例：1年6ヶ月）がそのまま一致・表示されるようにする
@@ -10716,6 +10716,7 @@ function _bnavSlotPick(){
   document.body.appendChild(ov);
 }
 var WHATS_NEW = [
+  { version:'ver.20261201.38', date:'2026-12-01', notify:true, part:false, items:['⚠️ <b>在留期限を入れるときの確認を、赤い確認画面で出す</b>ようにしました（間違えるとオーバーステイになるため）。次のときに出ます。<br>① <b>O-Linkで入れてもらった日付より後ろ</b>にするとき<br>② <b>複製した案件に、前の案件（複製元）と同じ在留期限</b>を入れるとき<br>（基本情報タブ・必須項目の入力画面のどちらでも出ます）','✅ 確認画面では、前の日付と入れようとしている日付が大きく並びます。<b>「在留カードで日付を確かめました」にチェックを入れるまで保存できません</b>。違っていたら［キャンセル］で元に戻ります。O-Linkより後ろにしたときは、理由を進捗コメントに残してください。','🔁 カード写真の「続く案件を複製」でも、読み取った在留期限が前の案件と同じ方は赤く出て、複製する前に同じ確認画面が出ます（古いカードを読み取っていないか確かめるため）。'] },
   { version:'ver.20261201.37', date:'2026-12-01', notify:true, part:false, items:['🏢 <b>技人国・特定活動46号の企業ヒアリング</b>の回答を「👁 確認」で開くと、人材の回答として「基本情報（現住所）」だけが出ていたのを直しました。フォームと同じまとまり（企業基本情報・代表者・カテゴリー・配属部署と職務内容・就業場所・雇用条件と報酬・採用理由）で出ます。','🏢 <b>特定活動9号</b>・<b>技能実習（実習実施者）</b>の企業ヒアリングの回答も、「👁 確認」でそれぞれのフォームの項目（9号は受入れ状況・実習内容・実施体制、技能実習は技能実習の内容・監理団体など）で出るようにしました。','✏️ 回答の確認画面で「編集」→「保存」したとき、<b>画面に出ていない項目まで消えていた</b>のを直しました。直した欄だけが変わります。'] },
   { version:'ver.20261201.36', date:'2026-12-01', notify:true, part:false, items:['📮 <b>グローバルパートナーズの特定活動</b>の審査完了を<b>一括送付</b>したとき、所属機関（企業様）のグループにも送られていたのを直しました。一括でも、1件ずつ送るときと同じきまり（特定活動の審査完了＝人材グループだけ／特定技能＝人材と企業様の両方）で送ります。']},
   { version:'ver.20261201.35', date:'2026-12-01', notify:true, part:false, items:['🏢 登録支援機関の「別紙」の事業所タブで、<b>「本店と同じ」を外した項目は、まだ何も入れていなくても外したまま</b>になるようにしました（今までは入力が無いと、開き直したときにチェックが戻っていました）。<br>・外したまま入力が無い項目は、1-17号では本店の値で作り、確認欄に「未入力」と出ます<br>・<b>マックスの関西支店</b>は、7つとも外した状態にしてあります。関西支店の内容を入れてください'] },
@@ -17703,6 +17704,11 @@ function _loginCheckSaveRow(idx){
       return;
     }
   }
+  // ver.20261201.38: 在留期限が O-Linkの日付より後ろ／前の案件と同じなら、保存の前に赤い画面で確かめる（［この日付で保存する］でもう一度ここから保存）
+  if((row.missing||[]).some(function(f){ return f.k==='expire'; }) && typeof _expireGuard==='function'){
+    var _xEl=document.getElementById('_chkfld_'+idx+'_expire'), _xV=_xEl ? (_xEl.value||'').trim() : '';
+    if(_xV && !_expireGuard(c, _xV, function(){ _loginCheckSaveRow(idx); })) return;
+  }
   // 必須項目を値反映
   (row.missing||[]).forEach(function(f){
     var el = document.getElementById('_chkfld_'+idx+'_'+f.k);
@@ -17907,6 +17913,19 @@ function _loginCheckSaveAll(){
   if(unfilled.length > 0){
     alert('🔥 以下の必須項目が未入力です:\n\n・' + unfilled.slice(0,10).join('\n・') + (unfilled.length>10?'\n・... 他 '+(unfilled.length-10)+'件':'') + '\n\n全て入力するか「❓ 不明として報告」を押してから保存してください。');
     return;
+  }
+  // ver.20261201.38: 在留期限が O-Linkの日付より後ろ／前の案件と同じなら、保存の前に赤い画面で確かめる（1件ずつ。［この日付で保存する］でもう一度ここから保存）
+  if(typeof _expireGuard==='function'){
+    var _xStop=false;
+    [['c',critical],['o',optional]].some(function(pr){
+      return pr[1].some(function(row, i){
+        if(!row || !(row.missing||[]).some(function(f){ return f.k==='expire'; })) return false;
+        var _xEl=document.getElementById('_chkfld_'+pr[0]+i+'_expire'), _xV=_xEl ? (_xEl.value||'').trim() : '';
+        if(_xV && !_expireGuard(row.c, _xV, function(){ _loginCheckSaveAll(); })){ _xStop=true; return true; }
+        return false;
+      });
+    });
+    if(_xStop) return;
   }
   // 処理
   var totalFilled = 0;
@@ -79629,6 +79648,11 @@ function _reqFieldsMarkSkip(caseId, fieldKey, fieldLabel){
 function _reqFieldsApply(caseId, oldStatus, newStatus){
   var c = cData.find(function(x){ return x.id===caseId; });
   if(!c){ _reqFieldsCancel(); return; }
+  // ver.20261201.38: 在留期限が O-Linkの日付より後ろ／前の案件と同じなら、保存の前に赤い画面で確かめる（キャンセルなら入力画面のまま）
+  if(typeof _expireGuard==='function'){
+    var _xEl=document.getElementById('_reqfld_expire'), _xV=_xEl ? (_xEl.value||'').trim() : '';
+    if(_xV && !_expireGuard(c, _xV, function(){ _reqFieldsApply(caseId, oldStatus, newStatus); })) return;
+  }
   if(typeof _feeStatusGuard==='function' && !_feeStatusGuard(c, newStatus, oldStatus)){ _reqFieldsCancel(); return; }   // ver.20261021.08（.25: 変える前のステータスも渡す）
   // ver.20261006.01: ★申請の直前に準備度チェック
   if(newStatus === '★申請' && window._sgBypass !== caseId){
@@ -80048,6 +80072,16 @@ function autoSaveInfo(key, value) {
   // ver.20260605.06: 在留資格は全角数字を半角へ正規化（プルダウン未選択表示・突合ずれ防止）
   if (key === 'residenceStatus') value = _normResStatus(value);
   var oldVal = c[key] !== undefined ? c[key] : '';
+  // ver.20261201.38: O-Linkで入れてもらった在留期限より後ろ／前の案件（複製元）と同じ日付にするときは確かめる（キャンセルなら元に戻す）
+  if (key === 'expire' && value && String(value) !== String(oldVal||'') && window._olinkExpBypass !== c.id
+      && !_expireGuard(c, value, function(){
+        if (!currentCase || currentCase.id !== c.id) return;
+        var _exEl2 = document.getElementById('ei-expire'); if (_exEl2) _exEl2.value = value;
+        autoSaveInfo('expire', value);
+      })) {
+    var _exEl = document.getElementById('ei-expire'); if (_exEl) _exEl.value = oldVal || '';
+    return;
+  }
   // ver.20261021.08: 10/1以降の申請は、手数料の支払完了まで「郵送交付中」「窓口受取（本人）」にできない
   if (key === 'status' && value !== oldVal && typeof _feeStatusGuard==='function' && !_feeStatusGuard(c, value, oldVal)) {
     var _fgEl = document.getElementById('ei-status') || document.querySelector('[id^="ei-status"]');
@@ -106494,6 +106528,190 @@ function _issueJinzaiProjectUrlByNames(companyName, companyId, applicantName){
   if(!co){ showToast('⚠️ 会社「'+(companyName||'')+'」が案シスに未登録のため発行できません'); return; }
   _projIssueJinzaiUrl(co, applicantName);
 }
+// ver.20261201.38: O-Link（受信トレイの依頼）で入れてもらった在留期限より後ろの日付にするときは、ポップアップで確かめる
+//   （在留期限を根拠なく後ろにずらすと、申請期限・特例期間の計算が全部後ろにずれる。2026/10 に古いカードの日付へ戻された件があった）
+//   ・依頼の在留期限を読むのは _olinkExpLoad() の1箇所（案件を開いたときに読む。intake_requests.case_id ＝ 案件、いちばん新しい依頼）
+var _olinkExpCache = {};   // 案件id → { exp:'YYYY-MM-DD'（無ければ ''）, rcv:'受信日', agency:'登録支援機関' }
+function _olinkExpNorm(v){
+  var m=String(v||'').normalize('NFKC').trim().match(/^(\d{4})\s*[-\/.年]\s*(\d{1,2})\s*[-\/.月]\s*(\d{1,2})/);
+  if(!m) return '';
+  var mo=+m[2], d=+m[3]; if(mo<1||mo>12||d<1||d>31) return '';
+  return m[1]+'-'+('0'+mo).slice(-2)+'-'+('0'+d).slice(-2);
+}
+function _olinkExpLoad(caseId, cb){
+  if(!caseId || typeof _sb==='undefined' || !_sb || !DB_READY){ if(cb) cb(null); return; }
+  _sb.from('intake_requests').select('expire,received_at,agency_name').eq('case_id', caseId).order('received_at',{ascending:false}).limit(5).then(function(r){
+    var rows=(r && r.data)||[], hit=null;
+    rows.some(function(x){ var e=_olinkExpNorm(x.expire); if(e){ hit={ exp:e, rcv:String(x.received_at||'').slice(0,10), agency:x.agency_name||'' }; return true; } return false; });
+    if(!(r && r.error)) _olinkExpCache[caseId] = hit || { exp:'' };
+    if(cb) cb(_olinkExpCache[caseId] || null);
+  }, function(){ if(cb) cb(null); });
+}
+// ver.20261201.38: 在留期限の確認は、ブラウザの小さな確認ではなく赤い確認の画面で出す（間違えるとオーバーステイになるため）
+//   ・入口は _expireGuard(c, v, retry) の1箇所（基本情報タブ＝ autoSaveInfo('expire')／必須項目の入力画面 ×3 が、保存の前に呼ぶ）
+//     true＝ そのまま保存してよい ／ false＝ 確認の画面を出した（［この日付で保存する］で retry() をもう一度呼ぶ。キャンセルなら何も保存しない）
+//   ・何を確かめるかは _expWarnsOf() の1箇所（dup＝前の案件と同じ日付／olink＝O-Linkの日付より後ろ）
+//   ・確かめ済みは _expApproved（案件id → { v:日付, k:{dup,olink} }）。同じ日付で同じ確認を二度出さない
+//   ・画面は _expWarnModal() の1箇所（色・文言もここだけ）。「在留カードで日付を確かめました」にチェックするまで保存できない
+var _expApproved = {};
+function _expWarnsOf(c, nv){
+  var w=[], ap=(_expApproved[c.id] && _expApproved[c.id].v===nv) ? _expApproved[c.id].k : {};
+  if(!ap.dup){ var hits=_dupExpHits(c, nv); if(hits.length) w.push({ k:'dup', hits:hits }); }
+  var info=_olinkExpCache[c.id];
+  if(!ap.olink && info && info.exp && nv > info.exp) w.push({ k:'olink', info:info });
+  return w;
+}
+function _expApprove(c, nv, warns){
+  var cur=(_expApproved[c.id] && _expApproved[c.id].v===nv) ? _expApproved[c.id] : { v:nv, k:{} };
+  warns.forEach(function(w){ cur.k[w.k]=1; });
+  _expApproved[c.id]=cur;
+}
+function _expFmt(d){ return String(d||'').replace(/-/g,'/'); }
+function _expWarnText(warns, nv){   // retry を渡さない呼び出し用（ブラウザの確認）
+  var t=['⚠️ 在留期限の確認（間違えるとオーバーステイになります）',''];
+  warns.forEach(function(w){
+    if(w.k==='dup') w.hits.forEach(function(h){ t.push('・'+(h.why==='src'?'複製元':'同じ方の別の案件')+'（'+(h.c.name||h.c.applicant||h.c.id)+'）の在留期限：'+_expFmt(_olinkExpNorm(h.c.expire))); });
+    if(w.k==='olink') t.push('・O-Linkの依頼の在留期限：'+_expFmt(w.info.exp));
+  });
+  t.push('・入れようとしている日付：'+_expFmt(nv),'','在留カードで確かめた場合だけ OK を押してください。');
+  return t.join('\n');
+}
+function _expWarnModal(o){
+  // o = { c, v:'YYYY-MM-DD', warns:[...], onOk, onCancel, late:false, old:'' }
+  var old=document.getElementById('expWarnModal'); if(old) old.remove();
+  var esc2=function(x){ return String(x==null?'':x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); };
+  var RED='#b91c1c', RED_D='#7f1d1d', RED_BG='#fef2f2';
+  var dateBox=function(label, d, hot){
+    return '<div style="flex:1;min-width:0;background:'+(hot?'#fff':'#fff')+';border:2px solid '+(hot?RED:'#fca5a5')+';border-radius:10px;padding:10px 12px;">'
+      + '<div style="font-size:12px;color:'+RED_D+';font-weight:700;line-height:1.45;">'+label+'</div>'
+      + '<div style="font-size:26px;font-weight:900;color:'+(hot?RED:'#1f2937')+';letter-spacing:.5px;margin-top:4px;font-variant-numeric:tabular-nums;">'+esc2(_expFmt(d))+'</div></div>';
+  };
+  var sec=[];
+  o.warns.forEach(function(w, i){
+    var h='<div style="background:'+RED_BG+';border:2px solid #fca5a5;border-radius:12px;padding:14px 16px;margin-bottom:12px;">';
+    if(w.k==='dup'){
+      var isSrc=w.hits.some(function(x){ return x.why==='src'; });
+      h+='<div style="font-size:16px;font-weight:900;color:'+RED+';margin-bottom:10px;">'+(o.warns.length>1?(i+1)+'. ':'')+(isSrc?'前の案件（複製元）と同じ在留期限です':'同じ方の別の案件と同じ在留期限です')+'</div>';
+      w.hits.slice(0,3).forEach(function(x){
+        var cc=x.c;
+        h+='<div style="font-size:12.5px;color:#374151;margin-bottom:4px;">'+(x.why==='src'?'<b>複製元：</b>':'')+esc2(cc.name||cc.applicant||cc.id)+(cc.status?'<span style="color:#6b7280;">（'+esc2(cc.status)+'）</span>':'')+'</div>';
+      });
+      if(w.hits.length>3) h+='<div style="font-size:12px;color:#6b7280;margin-bottom:4px;">…ほか '+(w.hits.length-3)+' 件</div>';
+      h+='<div style="display:flex;gap:10px;margin:8px 0 10px;">'+dateBox('前の案件の在留期限', _olinkExpNorm(w.hits[0].c.expire), false)+dateBox('いま入れようとしている日付', o.v, true)+'</div>';
+      h+='<div style="font-size:13px;color:'+RED_D+';line-height:1.7;font-weight:700;">複製した案件には、<u>新しい在留カードの在留期限</u>を入れてください。<br>前の案件の日付のままだと、本当の在留期限を見落として<span style="color:'+RED+';">オーバーステイになるおそれ</span>があります。</div>';
+    } else if(w.k==='lcp'){
+      h+='<div style="font-size:16px;font-weight:900;color:'+RED+';margin-bottom:10px;">新しいカードの在留期限が、前の案件と同じ方がいます</div>';
+      w.items.forEach(function(it){
+        h+='<div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline;background:#fff;border:2px solid #fca5a5;border-radius:9px;padding:8px 12px;margin-bottom:6px;"><span style="font-size:13.5px;font-weight:800;color:#1f2937;">'+esc2(it.name)+'</span><span style="font-size:20px;font-weight:900;color:'+RED+';font-variant-numeric:tabular-nums;">'+esc2(_expFmt(it.exp))+'</span></div>';
+      });
+      h+='<div style="font-size:13px;color:'+RED_D+';line-height:1.7;font-weight:700;margin-top:6px;"><u>古い在留カード</u>を読み取っていないか確かめてください。<br>前の案件の日付のまま複製すると、本当の在留期限を見落として<span style="color:'+RED+';">オーバーステイになるおそれ</span>があります。</div>';
+    } else {
+      var inf=w.info;
+      h+='<div style="font-size:16px;font-weight:900;color:'+RED+';margin-bottom:10px;">'+(o.warns.length>1?(i+1)+'. ':'')+'O-Linkで入れてもらった日付より後ろの在留期限です</div>';
+      h+='<div style="display:flex;gap:10px;margin:0 0 10px;">'+dateBox('O-Linkの依頼の在留期限'+(inf.rcv?'<br><span style="font-weight:400;">（'+esc2(_expFmt(inf.rcv))+' 受信'+(inf.agency?'・'+esc2(inf.agency):'')+'）</span>':''), inf.exp, false)+dateBox('いま入れようとしている日付', o.v, true)+'</div>';
+      h+='<div style="font-size:13px;color:'+RED_D+';line-height:1.7;font-weight:700;">在留期限を後ろにすると、<u>申請期限・特例期間も後ろにずれ</u>、申請が間に合わず<span style="color:'+RED+';">オーバーステイになるおそれ</span>があります。<br>新しい在留カードが出た／在留カードで確かめた場合だけ保存してください。理由は進捗コメントに残してください。</div>';
+    }
+    h+='</div>';
+    sec.push(h);
+  });
+  var okLabel=o.okLabel || (o.late?'この日付のままにする':'この日付で保存する');
+  var cancelLabel=o.cancelLabel || (o.late?('元の日付（'+(o.old?_expFmt(o.old):'空')+'）に戻す'):'キャンセル（保存しない）');
+  var ov=document.createElement('div');
+  ov.id='expWarnModal';
+  ov.style.cssText='position:fixed;inset:0;z-index:2147483000;background:rgba(127,29,29,.62);display:flex;align-items:center;justify-content:center;padding:14px;';
+  ov.innerHTML='<div role="alertdialog" aria-modal="true" style="background:#fff;width:100%;max-width:620px;max-height:92vh;display:flex;flex-direction:column;border-radius:16px;overflow:hidden;border:4px solid '+RED+';box-shadow:0 0 0 6px rgba(220,38,38,.35),0 20px 60px rgba(0,0,0,.45);">'
+    + '<div style="background:linear-gradient(180deg,#dc2626,#991b1b);color:#fff;padding:16px 20px;">'
+    +   '<div style="font-size:20px;font-weight:900;letter-spacing:.5px;">⚠️ 在留期限を確かめてください</div>'
+    +   '<div style="font-size:14px;font-weight:800;margin-top:4px;color:#fee2e2;">間違えると<span style="color:#fff;background:#7f1d1d;padding:1px 8px;border-radius:5px;margin:0 2px;">オーバーステイ</span>になります</div>'
+    +   (o.late?'<div style="font-size:12px;margin-top:6px;color:#fecaca;">※ この日付はすでに保存されています。違っていれば元の日付に戻してください。</div>':'')
+    + '</div>'
+    + '<div style="padding:16px 18px 6px;overflow-y:auto;">'+sec.join('')
+    +   '<label style="display:flex;align-items:center;gap:10px;background:#fff7ed;border:2px dashed '+RED+';border-radius:10px;padding:12px 14px;cursor:pointer;margin:2px 0 10px;">'
+    +     '<input type="checkbox" id="expWarnChk" style="width:22px;height:22px;accent-color:'+RED+';cursor:pointer;flex-shrink:0;">'
+    +     '<span style="font-size:14.5px;font-weight:900;color:'+RED_D+';">在留カードで日付を確かめました</span></label>'
+    + '</div>'
+    + '<div style="display:flex;gap:10px;padding:12px 18px 16px;border-top:1px solid #fecaca;background:'+RED_BG+';">'
+    +   '<button type="button" id="expWarnCancel" style="flex:1;padding:13px;font-size:14px;font-weight:800;background:#fff;color:#1f2937;border:2px solid #9ca3af;border-radius:10px;cursor:pointer;">'+esc2(cancelLabel)+'</button>'
+    +   '<button type="button" id="expWarnOk" disabled style="flex:1;padding:13px;font-size:14px;font-weight:900;background:#fca5a5;color:#fff;border:none;border-radius:10px;cursor:not-allowed;">'+esc2(okLabel)+'</button>'
+    + '</div></div>';
+  document.body.appendChild(ov);
+  var chk=ov.querySelector('#expWarnChk'), okB=ov.querySelector('#expWarnOk'), caB=ov.querySelector('#expWarnCancel');
+  var done=false;
+  var close=function(){ done=true; document.removeEventListener('keydown', onKey, true); ov.remove(); };
+  var onKey=function(e){ if(e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); close(); if(o.onCancel) o.onCancel(); } else if(e.key==='Enter' && e.target!==caB && e.target!==okB){ e.preventDefault(); e.stopPropagation(); } };
+  document.addEventListener('keydown', onKey, true);
+  chk.onchange=function(){ okB.disabled=!chk.checked; okB.style.background=chk.checked?'#dc2626':'#fca5a5'; okB.style.cursor=chk.checked?'pointer':'not-allowed'; };
+  caB.onclick=function(){ if(done) return; close(); if(o.onCancel) o.onCancel(); };
+  okB.onclick=function(){ if(done || okB.disabled) return; close(); if(o.onOk) o.onOk(); };
+  try{ caB.focus(); }catch(e){}
+}
+// O-Linkの依頼がまだ読めていない（開いた直後）とき＝ 読めたあとに、保存した日付が後ろなら赤い画面で確かめる
+function _olinkExpLateCheck(c, nv){
+  var _cid=c.id, _old=c.expire||'';
+  _olinkExpLoad(_cid, function(i2){
+    if(!i2 || !i2.exp || nv <= i2.exp) return;
+    var cc=(typeof currentCase!=='undefined' && currentCase && currentCase.id===_cid) ? currentCase : null;
+    if(!cc || _olinkExpNorm(cc.expire)!==nv) return;   // まだ保存していない＝ 保存するときにもう一度確かめる
+    var ap=_expApproved[_cid]; if(ap && ap.v===nv && ap.k.olink) return;
+    var ws=[{ k:'olink', info:i2 }];
+    _expWarnModal({ c:cc, v:nv, warns:ws, late:true, old:_old,
+      onOk:function(){ _expApprove(cc, nv, ws); },
+      onCancel:function(){
+        window._olinkExpBypass=_cid; try{ autoSaveInfo('expire', _old); }finally{ window._olinkExpBypass=null; }
+        var el=document.getElementById('ei-expire'); if(el) el.value=_old||'';
+      } });
+  });
+}
+// ver.20261201.38: 複製した案件に、前の案件（複製元）と同じ在留期限を入れるときも確かめる
+//   （複製した案件は在留期限が空で作られる。新しい在留カードの期限ではなく、前の案件の期限をそのまま入れてしまうのを防ぐ）
+//   ・複製元は openDuplicateCase で _dupExpRemember() が覚える（この端末だけ。localStorage 'ofusa_dupExpSrc'）
+//   ・覚えていなくても、同じ申請人名（カッコの中・空白・大文字小文字を無視）の別の案件と同じ日付なら確かめる＝ _dupExpHits() の1箇所
+var DUP_EXP_KEY = 'ofusa_dupExpSrc', DUP_EXP_MAX = 300;
+function _dupExpMap(){ try{ return JSON.parse(localStorage.getItem(DUP_EXP_KEY)||'{}')||{}; }catch(e){ return {}; } }
+function _dupExpRemember(newId, src){
+  try{
+    if(!newId || !src) return;
+    var m=_dupExpMap();
+    m[newId]={ src:src.id, exp:_olinkExpNorm(src.expire), name:String(src.name||src.applicant||''), at:Date.now() };
+    var ks=Object.keys(m);
+    if(ks.length>DUP_EXP_MAX){ ks.sort(function(a,b){ return (m[a].at||0)-(m[b].at||0); }).slice(0, ks.length-DUP_EXP_MAX).forEach(function(k){ delete m[k]; }); }
+    localStorage.setItem(DUP_EXP_KEY, JSON.stringify(m));
+  }catch(e){ console.warn('[複製元の在留期限]', e); }
+}
+function _dupExpNameKey(s){ return String(s||'').normalize('NFKC').replace(/[\(（][^\)）]*[\)）]/g,'').replace(/[\s・･]+/g,'').toUpperCase(); }
+function _dupExpHits(c, nv){
+  var hits=[], seen={};
+  var idx=(typeof _caseIndex==='function') ? _caseIndex() : {};
+  var add=function(x, why){
+    if(!x || !x.id || x.id===c.id || seen[x.id]) return;
+    if(_olinkExpNorm(x.expire)!==nv) return;
+    seen[x.id]=1; hits.push({ c:x, why:why });
+  };
+  var m=_dupExpMap()[c.id];
+  if(m && m.src){
+    if(idx[m.src]) add(idx[m.src], 'src');
+    else if(m.exp===nv){ seen[m.src]=1; hits.push({ c:{ id:m.src, name:m.name, expire:m.exp }, why:'src' }); }
+  }
+  var pd=(typeof personData!=='undefined' && personData && personData[c.id]) ? personData[c.id] : {};
+  var k=_dupExpNameKey(c.applicant || pd.applicantName || '');
+  if(k.length>=4 && typeof cData!=='undefined' && Array.isArray(cData)){
+    cData.forEach(function(x){ if(x && x.id!==c.id && _dupExpNameKey(x.applicant)===k) add(x, 'name'); });
+  }
+  return hits;
+}
+function _expireGuard(c, v, retry){
+  try{
+    var nv=_olinkExpNorm(v); if(!c || !nv) return true;
+    if(nv===_olinkExpNorm(c.expire)) return true;   // 日付が変わらないときは聞かない
+    if(_expApproved[c.id] && _expApproved[c.id].v!==nv) delete _expApproved[c.id];   // 別の日付にしたら、確かめ済みは消す（また同じ日付に戻したら聞き直す）
+    if(_olinkExpCache[c.id]===undefined) _olinkExpLateCheck(c, nv);
+    var ws=_expWarnsOf(c, nv);
+    if(!ws.length) return true;
+    if(typeof retry!=='function'){ if(!confirm(_expWarnText(ws, nv))) return false; _expApprove(c, nv, ws); return true; }
+    _expWarnModal({ c:c, v:nv, warns:ws, onOk:function(){ _expApprove(c, nv, ws); try{ retry(); }catch(e){ console.warn('[在留期限の確認 retry]', e); } } });
+    return false;
+  }catch(e){ console.warn('[在留期限の確認]', e); return true; }
+}
 function _ensureIraiFormIds(reopenId){
   if(window._iraiFormIntakeIds !== undefined) return;
   window._iraiFormIntakeIds = new Set();
@@ -106519,6 +106737,7 @@ function openCase(id) {
   try{ if(window._dsel) delete window._dsel['p:'+id]; }catch(e){window.__ofErr&&__ofErr(e)}   // ver.20261124.13: 書類の選択は開くたびに空から
   try{ setTimeout(function(){ if(typeof _cwrMaybeShow==='function') _cwrMaybeShow(id); }, 700); }catch(e){window.__ofErr&&__ofErr(e)}   // ver.20261124.06: 企業返送待ちの催促ポップアップ
   try{ _ensureIraiFormIds(id); }catch(e){window.__ofErr&&__ofErr(e)}   // ver.20260917.11: 中林案件判定用（irai_form intake ID集合）
+  try{ if(_olinkExpCache[id] === undefined) _olinkExpLoad(id); }catch(e){window.__ofErr&&__ofErr(e)}   // ver.20261201.38: O-Linkの依頼の在留期限（後ろにするときに確かめる）
   try{ _updateCaseTabDots(currentCase); }catch(e){window.__ofErr&&__ofErr(e)} // ver.20260904.23: 申請人書類/人材情報の判定ドット更新
   // ver.20260831.20: 案件を開いたら紐づけスレッドを1回読み、返信バッジ（経過日数）を最新化
   try{ if(c.mailThreadId && typeof _checkCaseThreadReply==='function'){ _checkCaseThreadReply(id, function(){ _refreshThreadBadgesForOpenCase(); }); } }catch(e){window.__ofErr&&__ofErr(e)}
@@ -154343,6 +154562,7 @@ function openDuplicateCase(srcId, skipConfirm, opts){
 
   var newId = 'case_' + Date.now() + '_' + Math.random().toString(36).slice(2,8);
   var nowIso = new Date().toISOString();
+  try{ _dupExpRemember(newId, src); }catch(e){window.__ofErr&&__ofErr(e)}   // ver.20261201.38: 複製元の在留期限（同じ日付を入れたら確かめる）
 
   // 1. 案件本体をコピー
   var copy = {};
@@ -169481,13 +169701,18 @@ function _lcpOpenDup(){
   rows.forEach(function(r){
     var o=r.front.ocr && r.front.ocr.front ? r.front.ocr.front : {};
     var p=r.person||{};
-    h+='<label style="display:block;background:white;border:1px solid #e2e8f0;border-radius:9px;padding:10px 12px;margin-bottom:8px;cursor:pointer;">';
+    // ver.20261201.38: 新しいカードの在留期限が、いまの案件（複製元）と同じ日付なら知らせる（古いカードを読んだかもしれない）
+    var _sc=(typeof _caseIndex==='function') ? _caseIndex()[r.front.case_id] : null;
+    var _oExp=_olinkExpNorm((_sc&&_sc.expire)||p.expire||''), _nExp=_olinkExpNorm(o.expire||'');
+    var _same=!!(_oExp && _nExp && _oExp===_nExp);
+    h+='<label style="display:block;background:white;border:1px solid '+(_same?'#fca5a5':'#e2e8f0')+';border-radius:9px;padding:10px 12px;margin-bottom:8px;cursor:pointer;">';
     h+='<div style="display:flex;align-items:center;gap:8px;">';
-    h+='<input type="checkbox" class="lcpDupChk" data-case="'+esc(r.front.case_id)+'" data-card="'+esc(o.card||'')+'" data-exp="'+esc(o.expire||'')+'" checked>';
+    h+='<input type="checkbox" class="lcpDupChk" data-case="'+esc(r.front.case_id)+'" data-card="'+esc(o.card||'')+'" data-exp="'+esc(o.expire||'')+'" data-same="'+(_same?'1':'')+'" data-name="'+esc(p.applicant_name_en||r.front.case_id)+'" checked>';
     h+='<span style="font-size:13px;font-weight:800;color:#0f2040;">'+esc(p.applicant_name_en||r.front.case_id)+'</span></div>';
     h+='<div style="font-size:11.5px;color:#475569;margin-top:5px;padding-left:24px;line-height:1.7;">';
     h+='カード　'+esc(p.residence_card||'—')+' <span style="color:#94a3b8;">→</span> <b>'+esc(o.card||'—')+'</b><br>';
     h+='期限　　'+esc(p.expire||'—')+' <span style="color:#94a3b8;">→</span> <b>'+esc(o.expire||'—')+'</b>';
+    if(_same) h+='<div style="color:#b91c1c;font-weight:800;margin-top:3px;">⚠️ 前の案件と同じ在留期限です。新しい在留カードを読み取ったか確かめてください</div>';
     h+='</div></label>';
   });
   h+='</div>';
@@ -169512,6 +169737,13 @@ function _lcpRunDup(){
   var st=(document.getElementById('lcpDupStatus')||{}).value||'特定技能1号';
   var chks=Array.prototype.slice.call(document.querySelectorAll('.lcpDupChk')).filter(function(c){ return c.checked; });
   if(!chks.length){ alert('複製する方を選んでください'); return; }
+  // ver.20261201.38: 前の案件と同じ在留期限の方がいれば先に確かめる
+  var _same=chks.filter(function(c){ return c.dataset.same==='1'; }).map(function(c){ return { name:c.dataset.name||c.dataset.case, exp:c.dataset.exp||'' }; });
+  if(_same.length && !window._lcpSameOk && typeof _expWarnModal==='function'){
+    _expWarnModal({ warns:[{ k:'lcp', items:_same }], okLabel:'このまま複製する', cancelLabel:'キャンセル（複製しない）',
+      onOk:function(){ window._lcpSameOk=true; try{ _lcpRunDup(); }finally{ window._lcpSameOk=false; } } });
+    return;
+  }
   if(!confirm(chks.length+'件を複製します。\n複製先の在留資格: '+st+'\n\n※ いまの案件には何も書き戻しません。\nよろしいですか？')) return;
   var n=0;
   chks.forEach(function(c){
