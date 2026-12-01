@@ -7405,7 +7405,7 @@ try{
   window.addEventListener('unhandledrejection', function(ev){ __ofErr(ev && ev.reason, 'promise'); });
 }catch(_){}
 // ===== /エラー記録 =====
-var OFUSA_VERSION = 'ver.20261201.29';
+var OFUSA_VERSION = 'ver.20261201.30';
 var TOKUREI_CARD_DAYS = 21;   // ver.20261029.08: 期限の「⚖️ 特例期限」のカードと一覧に出す日数はここだけ（14日 → 21日）。起動直後にカードを描くので上に置く
 
 // ver.20260909.01: 「許可された在留期間」の選択肢（1ヶ月刻み・1ヶ月〜5年）＋その他。O-Link新規案件依頼の「現在の在留期間」と値の形式を統一し、intake流し込み値（例：1年6ヶ月）がそのまま一致・表示されるようにする
@@ -10716,6 +10716,7 @@ function _bnavSlotPick(){
   document.body.appendChild(ov);
 }
 var WHATS_NEW = [
+  { version:'ver.20261201.30', date:'2026-12-01', notify:true, part:false, items:['🏢 雇用条件セットを直しました。<br>①保存のあとに「🔗 同じ事業所がほかにもあります」が出たとき、［そろえる］［そろえない］のどちらを押しても<b>「データ読み込み中…」のまま画面が押せなくなっていた</b>のを直しました。そろえるかの質問が終わってから「保存しました（案件IDをコピー／案件にセット）」が出ます。<br>②<b>時給制で「月給換算額」が空のセット</b>（ヒアリング取込など）は、開いたときに<b>時給×年間の所定労働時間÷12</b>で入るようにしました。今までは月の総支給が手当だけになり、税・社保・手取りが低く（マイナス）出ていました。<br>・<b>月の所定労働時間を直したときは「時給×月の所定労働時間」</b>で計算し直します（年間と合っていないときは計算の箱に⚠が出ます）。手で入れた月給換算額は上書きしません。<br>・税・社保の自動計算の箱に、基本給に数えている月給換算額とその式、［月給換算額を直す］を出しました。'] },
   { version:'ver.20261201.29', date:'2026-12-01', notify:true, part:false, items:['📝 <b>1-6確認リンクで企業が書いたメモ（③ 備考）が残っている人は、サイン書類作成の依頼・電子署名URLを作る前に、メモを確認する画面</b>が出るようにしました。<br>・メモを読んで<b>「確かめました」にチェック</b>すると［確認OKにして進む］が押せます（その回答は確認OKになり、案件の履歴にメモが残ります）。<br>・書類を直すときは［Saysayで確認 ↗］からどうぞ。'] },
   { version:'ver.20261201.28', date:'2026-12-01', notify:true, part:false, items:['☎️ 登録支援機関の「別紙」の事業所タブに、<b>この事業所の対応時間・相談方法・緊急時対応</b>を足しました。「この事業所だけの値にする」で共通の値をコピーしてから直せます。空なら共通の値で1-17号を作ります（O-Link・ヒアリングと同じ内容）。'] },
   { version:'ver.20261201.27', date:'2026-12-01', notify:true, part:false, items:['📝 <b>1-6確認リンクで、企業がメモ（③ 備考）を書いて回答したときは「変更なし（FIX）」に入れない</b>ようにしました。［1-6回答］の「変更あり」のタブに<b>「メモあり」</b>で出て、カードにメモの最初の部分が出ます（マウスを乗せると全部）。<br>・［Saysayで確認 ↗］で開くと、メモを見て<b>［✏️ メモをもとに直す］</b>（書類を直してから、修正版の確認リンクを送る／送らずにサインへ）か、<b>［対応不要で確認OK］</b>を選べます。'] },
@@ -94312,21 +94313,56 @@ function _checkCaseEmpMinWage(){
 //   ［自動計算］ボタンを押したときだけは手入力でも計算し直す（はっきり頼まれたため）
 var EMP_CALCMO_SRC = /^esf_(salaryMonthly|salaryHourly|salaryDaily|monthlyDays|monthlyH|monthlyMins|yearlyDays|yearlyH|yearlyMins)$/;
 function _empNumVal(id){ var el=document.getElementById(id); return el ? (parseFloat(String(el.value==null?'':el.value).replace(/[,，\s]/g,''))||0) : 0; }
-function _empCalcMonthlyOf(){
-  if(_empNumVal('esf_salaryMonthly')) return null;
-  var hourly=_empNumVal('esf_salaryHourly'), daily=_empNumVal('esf_salaryDaily');
+// ver.20261201.30: 式の本体は1つ（画面からも、保存されたセットからも同じ式）。g＝ キー → 数字。basis＝'month' なら月の所定労働時間（日数）を先に使う
+//   ・月の所定労働時間（日数）を画面で直したら basis＝'month'（時給 × 月の所定労働時間）。年間を直したら元の順（年間÷12 が先）に戻る
+//   ・basis は es.calcMonthlyBasis に残す（開き直して時給を直しても、月の所定労働時間のまま計算する）
+function _empCalcMoCore(g, basis){
+  if(g('salaryMonthly')) return null;
+  var hourly=g('salaryHourly'), daily=g('salaryDaily');
   if(hourly){
-    var yH=_empNumVal('esf_yearlyH') + _empNumVal('esf_yearlyMins')/60;
+    var yH=g('yearlyH') + g('yearlyMins')/60;
+    var mH=g('monthlyH') + (g('monthlyMins')||g('monthlyM'))/60;
+    if(basis==='month' && mH>0) return Math.round(hourly*mH);
     if(yH>0) return Math.round(hourly*yH/12);
-    var mH=_empNumVal('esf_monthlyH') + (_empNumVal('esf_monthlyMins')||_empNumVal('esf_monthlyM'))/60;
     if(mH>0) return Math.round(hourly*mH);
     return null;
   }
   if(daily){
-    var yD=_empNumVal('esf_yearlyDays'); if(yD>0) return Math.round(daily*yD/12);
-    var mD=_empNumVal('esf_monthlyDays'); if(mD>0) return Math.round(daily*mD);
+    var yD=g('yearlyDays'), mD=g('monthlyDays');
+    if(basis==='month' && mD>0) return Math.round(daily*mD);
+    if(yD>0) return Math.round(daily*yD/12);
+    if(mD>0) return Math.round(daily*mD);
   }
   return null;
+}
+function _empCalcMonthlyOf(){
+  return _empCalcMoCore(function(k){ return _empNumVal('esf_'+k); }, window._empCalcMoBasis||'');
+}
+// 保存されたセット（es）から同じ式で出す（換算月給が空のまま保存されたセットの税・社保の計算に使う）
+function _empCalcMonthlyFromEs(es){
+  if(!es) return null;
+  return _empCalcMoCore(function(k){ var v=es[k]; return parseFloat(String(v==null?'':v).replace(/[,，\s円]/g,''))||0; }, es.calcMonthlyBasis||'');
+}
+// 画面の換算月給がどの式で出ているか（税・社保の計算の箱に出す）
+function _empCalcMoInfo(){
+  if(_empNumVal('esf_salaryMonthly')) return null;
+  var hourly=_empNumVal('esf_salaryHourly'), daily=_empNumVal('esf_salaryDaily'); if(!hourly && !daily) return null;
+  var basis=window._empCalcMoBasis||'', f=function(n){ return Number(n).toLocaleString('ja-JP'); };
+  var yr, mo, unit, wage=hourly||daily;
+  if(hourly){ yr=_empNumVal('esf_yearlyH')+_empNumVal('esf_yearlyMins')/60; mo=_empNumVal('esf_monthlyH')+(_empNumVal('esf_monthlyMins')||_empNumVal('esf_monthlyM'))/60; unit='時間'; }
+  else { yr=_empNumVal('esf_yearlyDays'); mo=_empNumVal('esf_monthlyDays'); unit='日'; }
+  var useMo=(basis==='month' && mo>0) || !(yr>0);
+  var r2=function(n){ return Math.round(n*100)/100; };
+  var how=(hourly?'時給':'日給')+' '+f(wage)+'円 × '+(useMo ? ('月の所定労働'+(hourly?'時間':'日数')+' '+f(r2(mo))+unit) : ('年間の所定労働'+(hourly?'時間':'日数')+' '+f(r2(yr))+unit+' ÷ 12'));
+  if(!(useMo?mo>0:yr>0)) how='';
+  var mismatch=(yr>0 && mo>0 && Math.abs(yr/12-mo) > 0.06) ? ('年間の所定労働'+(hourly?'時間':'日数')+'（'+f(r2(yr))+unit+'）÷12＝'+f(r2(yr/12))+unit+' と、月の所定労働'+(hourly?'時間':'日数')+'（'+f(r2(mo))+unit+'）が合っていません。月給換算額は'+(useMo?'月の所定労働'+(hourly?'時間':'日数'):'年間÷12')+'で出しています') : '';
+  var el=document.getElementById('esf_calcMonthly');
+  return {how:how, mismatch:mismatch, manual:!!(el && el.dataset.manual==='1'), cur:_empNumVal('esf_calcMonthly'), calc:_empCalcMonthlyOf()};
+}
+function _empFocusCalcMo(){
+  var el=document.getElementById('esf_calcMonthly'); if(!el) return;
+  try{ el.scrollIntoView({block:'center', behavior:'smooth'}); }catch(e){ el.scrollIntoView(); }
+  setTimeout(function(){ try{ el.focus(); el.select && el.select(); }catch(e){window.__ofErr&&__ofErr(e)} }, 300);
 }
 // 合計月給 ＝ 基本給（月給）か換算月給 ＋ 手当 ＋ 固定残業代（calcEmpSalary と同じ数え方。1箇所にまとめた）
 function _empTotalMonthlyRefresh(){
@@ -94352,15 +94388,24 @@ function _empCalcMonthlyApply(force){
 // 雇用条件セットの画面を開いたとき（editEmpSet の最後）：手入力の印を読み、入れ直しを見張る
 function _empCalcMoInit(es){
   var el=document.getElementById('esf_calcMonthly');
+  window._empCalcMoBasis = (es && es.calcMonthlyBasis==='month') ? 'month' : '';
   if(el) el.dataset.manual = (es && es.calcMonthlyManual==='1' && String(el.value).trim()) ? '1' : '';
+  // ver.20261201.30: 時給・日給なのに換算月給が空（ヒアリング取込などで入っていない）なら、開いたときに入れる
+  //   （空のままだと、月の総支給が手当だけになって税・社保・手取りがおかしくなる。入っている値は今までどおり変えない）
+  try{ if(el && !String(el.value).trim() && el.dataset.manual!=='1') _empCalcMonthlyApply(false); }catch(e){ console.warn('[empCalcMo] open', e); }
   var host=document.getElementById('companyDetail') || document.body;
   if(host._calcMoBound) return;
   host._calcMoBound=true;
   var h=function(ev){
     if(!ev.isTrusted) return;
     var id=ev.target && ev.target.id; if(!id) return;
-    if(id==='esf_calcMonthly'){ ev.target.dataset.manual = String(ev.target.value).trim() ? '1' : ''; return; }   // 手で入れた → 以降は上書きしない（空にしたら自動に戻る）
-    if(EMP_CALCMO_SRC.test(id)) _empCalcMonthlyApply(false);
+    if(id==='esf_calcMonthly'){   // 手で入れた → 以降は上書きしない（空にしたら自動に戻る）
+      ev.target.dataset.manual = String(ev.target.value).trim() ? '1' : '';
+      try{ _empTotalMonthlyRefresh(); if(window._empTaxLast) _empTaxRenderBox(window._empTaxLast); }catch(e){window.__ofErr&&__ofErr(e)}   // ver.20261201.30: 手で直した月給換算額も合計月給に入れる
+      return; }
+    if(/^esf_(monthlyH|monthlyMins|monthlyM|monthlyDays)$/.test(id)) window._empCalcMoBasis='month';   // ver.20261201.30: 月の所定労働時間（日数）を直した → 時給 × 月の所定労働時間
+    else if(/^esf_(yearlyH|yearlyMins|yearlyDays)$/.test(id)) window._empCalcMoBasis='';            // 年間を直した → 年間 ÷ 12（Saysay の1-6号と同じ順）
+    if(EMP_CALCMO_SRC.test(id) || id==='esf_monthlyM'){ if(!_empCalcMonthlyApply(false)){ try{ if(window._empTaxLast) _empTaxRenderBox(window._empTaxLast); }catch(e){window.__ofErr&&__ofErr(e)} } }
   };
   host.addEventListener('input', h, true);
   host.addEventListener('change', h, true);
@@ -94369,6 +94414,7 @@ function _empCalcMoCollect(es){
   if(!es) return;
   var el=document.getElementById('esf_calcMonthly'); if(!el) return;
   if(el.dataset.manual==='1' && String(el.value).trim()) es.calcMonthlyManual='1'; else delete es.calcMonthlyManual;
+  if(window._empCalcMoBasis==='month') es.calcMonthlyBasis='month'; else delete es.calcMonthlyBasis;   // ver.20261201.30
 }
 // ===== ver.20261119.28: 時間換算額（esf_calcHourly）を Saysay（1-6号・ofusa_common.js の _p16HourlyExactCore）と同じ計算にする =====
 //   換算時給（1円未満切り捨て）。割る時間は1か月平均の所定労働時間（労働基準法施行規則19条1項4号）＝ 年間の所定労働時間÷12（年間が空なら月の所定労働時間）
@@ -94793,6 +94839,9 @@ function _empTaxOfficeAddr(es){
   return es.officeAddr || es.officeAddress || (String(es.officePref||'')+String(es.officeCity||'')+String(es.officeAddressDetail||''));
 }
 function _empTaxCalcFor(co, es, idx, caseIndex){
+  // ver.20261201.30: 時給・日給で換算月給が空のセットは、同じ式（_empCalcMonthlyFromEs）で出した額を基本給として数える
+  //   （今までは手当だけを月の総支給にしていて、税・社保・手取りが低く／マイナスになっていた）
+  try{ if(es && !OFUSA_TAXCALC.num(es.salaryMonthly) && !OFUSA_TAXCALC.num(es.calcMonthly)){ var _dm=_empCalcMonthlyFromEs(es); if(_dm) es=Object.assign({}, es, {calcMonthly:String(_dm), _calcMoDerived:true}); } }catch(e){window.__ofErr&&__ofErr(e)}
   var g = OFUSA_TAXCALC.grossOf(es);
   var ins = OFUSA_TAXCALC.insFlags(es);
   var kg = _empTaxKaigo(co && co.id, idx, caseIndex);
@@ -94878,6 +94927,7 @@ function _empTaxFormEs(es){
     }
     sec.fields.forEach(function(f){ var el=document.getElementById('esf_'+f.k); if(!el) return; o[f.k] = (el.type==='checkbox') ? el.checked : el.value; });
   });
+  if(window._empCalcMoBasis==='month') o.calcMonthlyBasis='month'; else delete o.calcMonthlyBasis;   // ver.20261201.30: 画面で直した計算の順（月の所定労働時間が先か）
   return o;
 }
 function _empTaxSetEl(el, v){
@@ -94971,6 +95021,14 @@ function _empTaxRenderBox(r){
   if(!r || !r.gross){ h+='給与（基本給・手当・固定残業代）を入れると自動で計算します。<br>'; }
   else {
     h+='月の総支給 '+fmt(r.gross)+(r.commute?'（うち通勤手当 '+fmt(r.commute)+'）':'')+'　住所：'+(r.pref?(r.pref+(r.city?r.city:'')+'（'+r.addrFrom+'）'):'不明')+'<br>';
+    // ver.20261201.30: 時給・日給のときは、基本給に数えている月給換算額（esf_calcMonthly）の出し方と［月給換算額を直す］を出す
+    try{ var _mi=_empCalcMoInfo(); if(_mi){
+      var _cm=_mi.cur || _mi.calc;
+      h+='<span style="color:#334155;">うち基本給（月給換算額）'+fmt(_cm)+(_mi.manual?'＝ 手入力':(_mi.how?'＝ '+esc(_mi.how):''))
+        +(_mi.manual && _mi.calc && _mi.calc!==_mi.cur?'<span style="color:#b45309;">（計算では '+fmt(_mi.calc)+'）</span>':'')+'</span>'
+        +'　<a href="javascript:void(0)" onclick="_empFocusCalcMo()" style="color:#2563eb;">月給換算額を直す</a><br>';
+      if(_mi.mismatch) h+='<span style="color:#b45309;">⚠ '+esc(_mi.mismatch)+'</span><br>';
+    } }catch(e){window.__ofErr&&__ofErr(e)}
     h+='健康保険 '+fmt(r.kenpo)+' ＋ 厚生年金 '+fmt(r.nenkin)+' ＝ 社会保険料 '+fmt(r.social)+'（標準報酬 '+fmt(r.hyojun)+'）<br>';
     h+='雇用保険料 '+fmt(r.employment)+'　税金 '+fmt(r.tax)+'（所得税 '+fmt(r.incomeTax)+' ＋ 住民税 '+fmt(r.tax==null?null:r.jumin)+'）<br>';
   }
@@ -95579,8 +95637,12 @@ function saveEmpSet(coId, idx) {
   es.updatedAt = new Date().toISOString(); // ver.20260821.19: 最終更新日時を記録
   persistCompaniesToDB([co]);
   showToast('✅ 雇用条件セットを保存しました' + (_kgMsg ? ('（' + _kgMsg + '）') : ''), _kgMsg ? 6000 : undefined);
-  _empSetAfterSaveChoice(coId, idx, co.name||''); // ver.20260826.12: 保存後に「コピー / 案件にセット」を選択
-  try{ _kyoOffAfterEsSave(coId, idx, _offBefore); }catch(e){window.__ofErr&&__ofErr(e)}   // ver.20261127.11: 同じ事業所がほかにもあれば、そろえるかたずねる（上の選択より手前に出る）
+  // ver.20261127.11: 同じ事業所がほかにもあれば、そろえるかたずねる
+  // ver.20261201.30: 2つを同時に重ねて出さない＝ そろえるかの質問が終わってから「保存しました（コピー / 案件にセット）」を出す
+  var _kyoQ=null; try{ _kyoQ=_kyoOffAfterEsSave(coId, idx, _offBefore); }catch(e){window.__ofErr&&__ofErr(e)}
+  Promise.resolve(_kyoQ).catch(function(e){ console.warn('[同じ事業所をそろえる]', e); }).then(function(){
+    try{ _empSetAfterSaveChoice(coId, idx, co.name||''); }catch(e){window.__ofErr&&__ofErr(e)}   // ver.20260826.12: 保存後に「コピー / 案件にセット」を選択
+  });
   // ver.20261116.09: 記録は会社に1件だけ（今までは、その会社の全案件に1件ずつ書いていて、案件の記録が埋もれていた）。
   //   案件の時系列には、会社あての記録として1行出る（case_events：case_id なし・co_id あり）
   try{ _caseEv([], 'empset_save', '🏢 会社の雇用条件が変わった（雇用条件セット「'+String(es.setName||('セット'+(idx+1)))+'」を保存）', {coId:coId, channel:'save'}); }catch(e){window.__ofErr&&__ofErr(e)}
@@ -152554,7 +152616,9 @@ function _kyoOffPlanHtml(plan){
 function _kyoOffAsk(title, lead, bodyHtml, btns){
   return new Promise(function(resolve){
     var old=document.getElementById('kyoOffAsk'); if(old) old.remove();
-    try{ if(typeof showLoading==='function') showLoading(false); }catch(e){window.__ofErr&&__ofErr(e)}
+    // ver.20261201.30: 案シスの showLoading(false) は「読み込み中」を出してしまう（消すのは hideLoading）。
+    //   出したままだと、この質問を閉じたあと「データ読み込み中...」の覆いが残って画面が押せなくなっていた
+    try{ if(typeof hideLoading==='function') hideLoading(); }catch(e){window.__ofErr&&__ofErr(e)}
     var m=document.createElement('div'); m.id='kyoOffAsk';
     m.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:100015;display:flex;align-items:center;justify-content:center;padding:16px;';
     var b='font-size:13px;padding:9px 16px;border-radius:8px;cursor:pointer;font-weight:800;';
