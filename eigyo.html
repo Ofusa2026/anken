@@ -344,7 +344,7 @@ tr.row-over:hover,tr.row-soon:hover{background:#fde8e8;}
     <div>
       <h1 class="page-title">営業管理システム</h1>
       <div class="page-subtitle">登録支援機関登録簿ベースの新規開拓リスト</div>
-      <div class="ver">ver.20261201.06</div>
+      <div class="ver">ver.20261201.07</div>
     </div>
     <div class="toolbar" style="display:none;"></div>
   </div>
@@ -4762,7 +4762,12 @@ function _kcRowsFromLead(lead){
 }
 function openContract(){
   if(!curLead) return;
-  var x=curLead, addr=[x.zip?'〒'+x.zip:'', [x.pref,x.city,x.address].filter(Boolean).join('')].filter(Boolean).join('　');
+  /* ver.20261201.07: 郵便番号はハイフン付きに・番地の欄に都道府県や市区町村が入っていても二重にしない */
+  var x=curLead, zp=String(x.zip||'').replace(/[０-９]/g,function(c){ return String.fromCharCode(c.charCodeAt(0)-65248); }).replace(/[^0-9]/g,'');
+  zp=zp.length===7?zp.slice(0,3)+'-'+zp.slice(3):String(x.zip||'');
+  var pf=String(x.pref||''), ct=String(x.city||''), ad=String(x.address||'').trim();
+  var full=(pf&&ad.indexOf(pf)===0)?ad:((ct&&ad.indexOf(ct)===0)?pf+ad:pf+ct+ad);
+  var addr=[zp?'〒'+zp:'', full].filter(Boolean).join('　');
   _kc={ tpl:'torihiki', tax:'out', f:{ co:x.name||'', addr:addr, rep:x.rep_name||'', date:'', otsuRep:'代表社員　大房　明良' },
         rows:_kcRowsFromLead(x), opt:{ refund:true, viet:false, beshi:true }, html:null };
   el('kcTitle').textContent='契約書の作成：'+(x.name||'');
@@ -4858,9 +4863,14 @@ function _kcFeeTbl(){
 function _kcDocHtml(){
   var p=function(t,cls){ return '<p'+(cls?' class="'+cls+'"':'')+'>'+t+'</p>'; }, h=function(t){ return '<h3>'+t+'</h3>'; };
   var co=_kcBlank(_kc.f.co,200), tax=_kcTaxL();
-  var sign='<div class="sign">'+p(_kcDateL())
-    + '<table class="sg"><tr><td class="who">甲'+(_kc.tpl==='gyomu'?'（委託者）':'')+'</td><td>住所　'+_kcBlank(_kc.f.addr,260)+'<br>名称　'+co+'<br>代表者　'+_kcBlank(_kc.f.rep,180)+'　　　　印</td></tr>'
-    + '<tr><td class="who">乙'+(_kc.tpl==='gyomu'?'（受任者）':'')+'</td><td>住所　'+_kcE(KC_OTSU.addr)+'<br>名称　'+_kcE(KC_OTSU.name)+'<br>代表者　'+_kcBlank(_kc.f.otsuRep,180)+'　　　　印</td></tr></table></div>';
+  /* ver.20261201.07: 日付〜甲乙の押印欄が途中でページが分かれないように、段落にして「次の段落と同じページ」（keep with next）を付ける。Word・印刷とも効く */
+  var gy=_kc.tpl==='gyomu', W=gy?7:2, KP='page-break-after:avoid;break-after:avoid;';
+  var sgP=function(t,first,last,top){ return '<p class="sgl" style="margin:'+(top?'10pt':'0')+' 0 0 '+(W*10.5)+'pt;text-indent:'+(first?-W*10.5:0)+'pt;line-height:1.9;'+(last?'':KP)+'">'+t+'</p>'; };
+  var party=function(lb,adr,nm,rep,last){ return sgP('<b>'+lb+'</b>　住所　'+adr,true,false,true)+sgP('名称　'+nm,false,false)+sgP('代表者　'+rep+'　　　　印',false,last); };
+  var sign='<div class="sign"><p style="'+KP+'">'+_kcDateL()+'</p>'
+    + party('甲'+(gy?'（委託者）':''),_kcBlank(_kc.f.addr,260),co,_kcBlank(_kc.f.rep,180),false)
+    + party('乙'+(gy?'（受任者）':''),_kcE(KC_OTSU.addr),_kcE(KC_OTSU.name),_kcBlank(_kc.f.otsuRep,180),true)
+    + '</div>';
   if(_kc.tpl==='torihiki'){
     var lines=_kc.rows.filter(function(r){ return r.visa||r.app; }).map(function(r){ var a=_kcAmt(r.price); return '（'+_kcE(r.visa)+'・'+_kcE(_kcAppShort(r.app))+'）　着手時　'+(a==null?'要相談':'金'+_kcYen(a)+'円（'+tax+'）')+(r.note?'　※'+_kcE(r.note):''); });
     var n=4;
@@ -4932,7 +4942,7 @@ function _kcCss(){
   return 'body{font-family:"Yu Mincho","Hiragino Mincho ProN","MS Mincho",serif;font-size:10.5pt;line-height:1.75;color:#111;}'
     + 'h1{text-align:center;font-size:20px;letter-spacing:.2em;margin:0 0 18px;}h2{font-size:13px;margin:0;}h3{font-size:11pt;margin:12px 0 2px;}'
     + 'p{margin:0 0 4px;text-align:justify;}p.ind{padding-left:1.5em;}p.note{font-size:9.5pt;}'
-    + '.sign{margin-top:22px;}.sign table.sg{margin-top:8px;border-collapse:collapse;}.sign td{vertical-align:top;padding:6px 8px;line-height:1.9;}.sign td.who{white-space:nowrap;font-weight:700;}'
+    + '.sign{margin-top:22px;break-inside:avoid;page-break-inside:avoid;}.sign table.sg{margin-top:8px;border-collapse:collapse;}.sign td{vertical-align:top;padding:6px 8px;line-height:1.9;}.sign td.who{white-space:nowrap;font-weight:700;}'
     + 'table.fee{width:100%;border-collapse:collapse;margin:8px 0 10px;}table.fee th,table.fee td{border:1px solid #333;padding:5px 7px;font-size:10pt;}table.fee th{background:#eee;}table.fee td.r{text-align:right;}'
     + '.pb{page-break-before:always;break-before:page;height:1px;}';
 }
