@@ -344,7 +344,7 @@ tr.row-over:hover,tr.row-soon:hover{background:#fde8e8;}
     <div>
       <h1 class="page-title">営業管理システム</h1>
       <div class="page-subtitle">登録支援機関登録簿ベースの新規開拓リスト</div>
-      <div class="ver">ver.20261201.01</div>
+      <div class="ver">ver.20261201.02</div>
     </div>
     <div class="toolbar" style="display:none;"></div>
   </div>
@@ -2751,7 +2751,7 @@ function copyApptMsg(){
   var atv=(el('eAptAt')&&el('eAptAt').value)||'';
   var when='', d=null;
   if(atv){ d=new Date(atv); var wd=['日','月','火','水','木','金','土'][d.getDay()]; var p=function(n){return('0'+n).slice(-2);}; when=(d.getMonth()+1)+'/'+d.getDate()+'('+wd+')'+p(d.getHours())+':'+p(d.getMinutes()); }
-  var person=(curLead.apt_person||'').replace(/\/.*$/,'').replace(/様$/,'')||'ご担当者';
+  var person=leadPersonName(curLead);
   var sender=(el('eThanksSender')&&el('eThanksSender').value.trim())||'';
   try{ if(sender) localStorage.setItem('thanksSender',sender); }catch(e){}
   var s=sender||'〇〇';
@@ -2879,9 +2879,21 @@ function _ppGjMailBlock(lead){
     + 'なお、納税関係書類（課税・納税証明書等）の回収を監理団体様側でご対応いただける場合、在留資格変更・在留期間更新は '+fmt(GJ_KANRI_TAX_PRICE)+'（別途収入印紙代金）にてお受けいたします。\n\n'
     + '※ 技能実習計画の作成・外国人技能実習機構（OTIT）への認定申請は、監理団体様側でご対応をお願いいたします（当法人では承っておりません）。\n';
 }
+// ver.20261201.02: 先方担当者名は apt_person → 担当者欄(contacts)の順で拾う（アポ担当者が空でも担当者欄の名前を使う）
+function leadPersonName(x){
+  x=x||{};
+  var n=x.apt_person||'';
+  if(!String(n).trim()){
+    var cs=(x.contacts||[]).filter(function(c){ return c && c.name && String(c.name).trim(); });
+    var em=String(x.apt_email||'').trim().toLowerCase();
+    var hit=em ? cs.filter(function(c){ return String(c.email||'').trim().toLowerCase()===em; })[0] : null;
+    n=((hit||cs[0])||{}).name||'';
+  }
+  return String(n).replace(/\/.*$/,'').replace(/[（(].*?[）)]/,'').replace(/\s*様$/,'').trim()||'ご担当者';
+}
 function copyThanksMsg(){
   if(!curLead) return;
-  var person=(curLead.apt_person||'').replace(/\/.*$/,'').replace(/[（(].*?[）)]/,'').replace(/様$/,'').trim()||'ご担当者';
+  var person=leadPersonName(curLead);
   var sender=(el('eThanksSender')&&el('eThanksSender').value.trim())||'';
   try{ if(sender) localStorage.setItem('thanksSender',sender); }catch(e){}
   var intro = sender ? ('お世話になっております。大房行政書士法人の'+sender+'でございます。')
@@ -3238,7 +3250,7 @@ function copyCancelReport(){
 }
 // 催促（日程フォロー）メール文を生成してコピー
 function buildRemindMail(lead){
-  var person=(lead.apt_person||'').replace(/\/.*$/,'').replace(/様$/,'')||'ご担当者';
+  var person=leadPersonName(lead);
   var sender=''; try{ sender=localStorage.getItem('thanksSender')||''; }catch(e){}
   var s=sender||'〇〇';
   return '件名：お打ち合わせ日程のご確認（大房行政書士法人）\n\n'
@@ -3248,7 +3260,7 @@ function buildRemindMail(lead){
     + s;
 }
 function copyRemindMail(regNo){
-  _sb.from('eigyo_leads').select('name,apt_person').eq('reg_no',regNo).then(function(r){
+  _sb.from('eigyo_leads').select('name,apt_person,apt_email,contacts').eq('reg_no',regNo).then(function(r){
     var lead=(r.data&&r.data[0])||{};
     var body=buildRemindMail(lead);
     navigator.clipboard.writeText(body).then(function(){ alert('催促文をコピーしました。メールに貼り付けて送付してください。'); },
