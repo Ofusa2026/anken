@@ -7405,7 +7405,7 @@ try{
   window.addEventListener('unhandledrejection', function(ev){ __ofErr(ev && ev.reason, 'promise'); });
 }catch(_){}
 // ===== /エラー記録 =====
-var OFUSA_VERSION = 'ver.20261201.23';
+var OFUSA_VERSION = 'ver.20261201.24';
 var TOKUREI_CARD_DAYS = 21;   // ver.20261029.08: 期限の「⚖️ 特例期限」のカードと一覧に出す日数はここだけ（14日 → 21日）。起動直後にカードを描くので上に置く
 
 // ver.20260909.01: 「許可された在留期間」の選択肢（1ヶ月刻み・1ヶ月〜5年）＋その他。O-Link新規案件依頼の「現在の在留期間」と値の形式を統一し、intake流し込み値（例：1年6ヶ月）がそのまま一致・表示されるようにする
@@ -10716,6 +10716,7 @@ function _bnavSlotPick(){
   document.body.appendChild(ov);
 }
 var WHATS_NEW = [
+  { version:'ver.20261201.24', date:'2026-12-01', notify:true, part:false, items:['📝 <b>企業への案内文の「〇〇の申請に関しまして」を、案件の希望在留資格で出す</b>ようにしました（今までは常に「特定技能」）。技人国の案件なら「技術・人文知識・国際業務の申請に関しまして」になります。特定技能1号・2号は「特定技能」とまとめます。'] },
   { version:'ver.20261201.23', date:'2026-12-01', notify:false, part:false, items:['🔧 登録支援機関のヒアリング回答の自動取り込みで、事業所ごとの支援体制（支援責任者・人数・名簿）が、すでに事業所がある機関でも入るようにしました。'] },
   { version:'ver.20261201.22', date:'2026-12-01', notify:true, part:false, items:['🏢 <b>登録支援機関の「別紙（1-17号の添付）」に、事業所ごとのタブ</b>を付けました（支援事業所が2か所以上の機関だけ）。［共通］［本社］［支店］…のタブで、<b>事業所ごとの支援責任者・支援担当者・通訳者の名簿と、支援責任者・人数</b>を入れられます。事業所の名簿が1人もいない事業所は、今までどおり共通の名簿で作ります（O-Link・1-17号と同じ決まり）。<br>・案件の「使用する支援事業所」で選んだ事業所の支援責任者・人数が、Wordの書類にも入ります。<br>・O-Linkで入った事業所・別紙の内容を、案シスでほかの項目を直したときに<b>消してしまうことがなくなりました</b>。<br>・進行中の案件で使っている支援事業所は削除できません。'] },
   { version:'ver.20261201.21', date:'2026-12-01', notify:true, part:false, items:['📝 <b>［1-6回答］の一覧を、申請対応と同じカードの形</b>にしました（案件名・申請人／会社／担当・期限・回答）。<br>・<b>👥 N人</b>＝同じ確認リンクで一緒に確認した人です。<br>・1人の［✍️ サイン依頼］［🖊 電子署名URLを作る］［確認OK］を押すと、<b>一緒に確認した人も一緒に進めるか</b>聞きます（サイン依頼は納期を1回決めるだけで全員に。電子署名URLは1人ずつ作り、できた画面の［▶ 次の人へ］で続けて作れます）。<br>・「変更なし（FIX）」のタブは<b>チェックで選んでまとめて</b>サイン依頼・電子署名URL・確認OKができます。'] },
@@ -86248,6 +86249,25 @@ function _resetCompanyViewPass(){
 // ver.20261110.11: 所属機関への案内で名乗る担当者（苗字）を決めるのはここ1箇所だけ
 //   ① 選んだ案件の担当（多い順）→ ② その会社の進行中の案件の担当（多い順）→ ③ ログインしている人の苗字。
 //   以前は currentUser（文字列）の .name を見ていたため、いつも空になり既定の「町田」になっていた
+// ver.20261201.24: 案内文の「〇〇の申請に関しまして」に入れる在留資格。選んだ案件の希望在留資格（cases.residence_status）から作る。
+//   特定技能1号/2号 → 「特定技能」。複数種類なら「、」でつなぐ。わからないときは今までどおり「特定技能」
+function _coGuideResLabel(coId, caseIds){
+  try{
+    var all=(typeof cData!=='undefined' && cData)||[];
+    var list=[];
+    if(caseIds && caseIds.length) list=all.filter(function(c){ return caseIds.indexOf(c.id)>=0; });
+    if(!list.length && coId) list=all.filter(function(c){ return (c.companyId||c.company_id)===coId && c.status!=='完了'; });
+    var seen={}, out=[];
+    list.forEach(function(c){
+      var r=String(c.residenceStatus||c.residence_status||'').trim();
+      if(!r) return;
+      if(/^特定技能/.test(r)) r='特定技能';
+      if(!seen[r]){ seen[r]=1; out.push(r); }
+    });
+    if(out.length) return out.join('、');
+  }catch(e){window.__ofErr&&__ofErr(e)}
+  return '特定技能';
+}
 function _coGuideStaffName(coId, caseIds){
   var sur=function(s){ return String(s||'').trim().split(/[\s　]+/)[0]||''; };
   var top=function(list){
@@ -127906,7 +127926,7 @@ async function _v3Generate(){
     out += '① いただいた情報をもとに雇用条件書を作成してお送りします。\n';
     out += '② 国交省申請に必要な書類を ' + _v3Plus45() + ' までにご提出をお願いいたします\n\n';
   } else {
-    out += '特定技能の申請に関しまして、' + guideTarget + '。\n\n';
+    out += _coGuideResLabel(co.id, st.selectedCases) + 'の申請に関しまして、' + guideTarget + '。\n\n';   // ver.20261201.24: 「特定技能」固定→案件の希望在留資格
   }
   // 企業パート
   if(!_mp){
