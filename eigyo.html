@@ -344,7 +344,7 @@ tr.row-over:hover,tr.row-soon:hover{background:#fde8e8;}
     <div>
       <h1 class="page-title">営業管理システム</h1>
       <div class="page-subtitle">登録支援機関登録簿ベースの新規開拓リスト</div>
-      <div class="ver">ver.20261201.04</div>
+      <div class="ver">ver.20261201.05</div>
     </div>
     <div class="toolbar" style="display:none;"></div>
   </div>
@@ -4768,7 +4768,7 @@ function openContract(){
   el('kcTitle').textContent='契約書の作成：'+(x.name||'');
   showMsg('kcMsg','','');
   el('kcOv').style.display='block'; el('kcBox').style.display='block';
-  _kcRenderForm(); _kcRenderHist();
+  _kcHistAll=false; _kcRenderForm(); _kcRenderHist();
 }
 function closeContract(){ el('kcOv').style.display='none'; el('kcBox').style.display='none'; }
 function _kcRenderForm(){
@@ -4949,11 +4949,25 @@ function _kcSaveHist(how){
     curLead.contract_docs=list; _kcRenderHist();
   });
 }
+/* ver.20261201.05: 作成履歴は新しい3件だけ出して残りは折りたたむ。1件ずつ削除できる */
+var _kcHistAll=false;
 function _kcRenderHist(){
   var list=_kcList(), box=el('kcHist'); if(!box) return;
   if(!list.length){ box.innerHTML='<div class="sub" style="font-size:11.5px;">まだ作成履歴はありません（Word・印刷で出すと残ります）</div>'; return; }
-  box.innerHTML=list.map(function(x,i){ var d=new Date(x.at); var ds=isNaN(d)?'':(d.getMonth()+1)+'/'+d.getDate()+' '+('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2);
-    return '<div style="display:flex;gap:8px;align-items:center;font-size:12px;padding:3px 0;border-bottom:1px solid #edf2f7;"><span style="color:#718096;min-width:80px;">'+esc(ds)+'</span><span style="flex:1;">'+esc((KC_TPLS[x.tpl]||{}).l||'')+'（'+(x.tax==='in'?'税込':'税抜')+'）・'+esc(x.how||'')+(x.html!=null?'・文面を修正':'')+'</span><span style="color:#718096;">'+esc(x.by||'')+'</span><button class="btn btn-sm" onclick="kcLoadHist('+i+')">読み込む</button></div>'; }).join('');
+  var SHOW=3, n=_kcHistAll?list.length:Math.min(SHOW,list.length);
+  box.innerHTML=list.slice(0,n).map(function(x,i){ var d=new Date(x.at); var ds=isNaN(d)?'':(d.getMonth()+1)+'/'+d.getDate()+' '+('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2);
+    return '<div style="display:flex;gap:8px;align-items:center;font-size:12px;padding:3px 0;border-bottom:1px solid #edf2f7;"><span style="color:#718096;min-width:80px;">'+esc(ds)+'</span><span style="flex:1;">'+esc((KC_TPLS[x.tpl]||{}).l||'')+'（'+(x.tax==='in'?'税込':'税抜')+'）・'+esc(x.how||'')+(x.html!=null?'・文面を修正':'')+(x.f&&String(x.f.extra||'').trim()?'・特約あり':'')+'</span><span style="color:#718096;">'+esc(x.by||'')+'</span><button class="btn btn-sm" onclick="kcLoadHist('+i+')">読み込む</button><button class="btn btn-sm" onclick="kcDelHist('+i+')" title="この履歴を削除">🗑</button></div>'; }).join('')
+    + (list.length>SHOW?'<button class="btn btn-sm" style="margin-top:6px;" onclick="_kcHistAll=!_kcHistAll;_kcRenderHist();">'+(_kcHistAll?'▲ 折りたたむ':'▼ 残り'+(list.length-SHOW)+'件を表示')+'</button>':'');
+}
+function kcDelHist(i){
+  var list=_kcList(), x=list[i]; if(!x||!curLead) return;
+  var d=new Date(x.at), ds=isNaN(d)?'':(d.getMonth()+1)+'/'+d.getDate()+' '+('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2);
+  if(!confirm(ds+'の作成履歴（'+((KC_TPLS[x.tpl]||{}).l||'')+'）を削除します。元に戻せません。よろしいですか？')) return;
+  var nl=list.slice(0,i).concat(list.slice(i+1)), reg=curLead.reg_no;
+  _sb.from('eigyo_leads').update({contract_docs:nl}).eq('reg_no',reg).then(function(r){
+    if(r&&r.error){ showMsg('kcMsg','削除できませんでした：'+r.error.message,'err'); return; }
+    curLead.contract_docs=nl; _kcRenderHist(); showMsg('kcMsg','作成履歴を1件削除しました','ok');
+  });
 }
 function kcLoadHist(i){
   var x=_kcList()[i]; if(!x) return;
