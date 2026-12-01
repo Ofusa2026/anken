@@ -7405,7 +7405,7 @@ try{
   window.addEventListener('unhandledrejection', function(ev){ __ofErr(ev && ev.reason, 'promise'); });
 }catch(_){}
 // ===== /エラー記録 =====
-var OFUSA_VERSION = 'ver.20261201.25';
+var OFUSA_VERSION = 'ver.20261201.26';
 var TOKUREI_CARD_DAYS = 21;   // ver.20261029.08: 期限の「⚖️ 特例期限」のカードと一覧に出す日数はここだけ（14日 → 21日）。起動直後にカードを描くので上に置く
 
 // ver.20260909.01: 「許可された在留期間」の選択肢（1ヶ月刻み・1ヶ月〜5年）＋その他。O-Link新規案件依頼の「現在の在留期間」と値の形式を統一し、intake流し込み値（例：1年6ヶ月）がそのまま一致・表示されるようにする
@@ -10716,6 +10716,7 @@ function _bnavSlotPick(){
   document.body.appendChild(ov);
 }
 var WHATS_NEW = [
+  { version:'ver.20261201.26', date:'2026-12-01', notify:true, part:false, items:['📝 登録支援機関のヒアリング回答の取り込みで、<b>事業所ごとの名簿</b>を直しました。事業所名の空白の違いや郵便番号でも同じ事業所として見つけ、<b>新しい回答のときは事業所の名簿を回答の内容に入れ替えます</b>（今までは空の項目にしか入りませんでした）。'] },
   { version:'ver.20261201.25', date:'2026-12-01', notify:true, part:false, items:['🗣️ 登録支援機関の「別紙」の<b>通訳者名簿に「ふりがな」と「対応言語」</b>を足しました。1-17号は対応言語でその書類の言語の通訳者を載せるので、<b>対応言語にチェックが無い通訳者は1-17号に載りません</b>（赤い枠で知らせます）。<br>・事業所のタブで、名簿に未入力の項目があると一覧で知らせます。<br>・O-Linkで入った事業所・別紙の名簿が、案シスを開き直さなくても出るようにしました。<br>・支援計画書をAIで読み取った通訳者にも、言語から対応言語を付けます。'] },
   { version:'ver.20261201.24', date:'2026-12-01', notify:true, part:false, items:['📝 <b>企業への案内文の「〇〇の申請に関しまして」を、案件の希望在留資格で出す</b>ようにしました（今までは常に「特定技能」）。技人国の案件なら「技術・人文知識・国際業務の申請に関しまして」になります。特定技能1号・2号は「特定技能」とまとめます。'] },
   { version:'ver.20261201.23', date:'2026-12-01', notify:false, part:false, items:['🔧 登録支援機関のヒアリング回答の自動取り込みで、事業所ごとの支援体制（支援責任者・人数・名簿）が、すでに事業所がある機関でも入るようにしました。'] },
@@ -85665,8 +85666,16 @@ function _applySupportImport(orgId, respId, resp, opt){
         ['support_managers','support_staff','interpreters'].forEach(function(k){ var l=(Array.isArray(of.attachments[k])?of.attachments[k]:[]).filter(function(p){ return p && String(p.name||'').trim(); }); if(l.length) _oa[k]=l; });
         if(Object.keys(_oa).length) _sup.attachments=_oa;
       }
-      var _ex=o.offices.filter(function(x){ return x && newOf.officeName && (x.officeName||'')===newOf.officeName; })[0];
+      // ver.20261201.26: 同じ事業所の見つけ方：事業所名（空白の違いは無視）→ 郵便番号（その郵便番号の事業所が1件だけのとき）
+      var _nn=function(x){ return String(x||'').replace(/[\s　]/g,''); }, _zz=function(x){ return String(x||'').replace(/\D/g,''); };
+      var _ex=o.offices.filter(function(x){ return x && _nn(newOf.officeName) && _nn(x.officeName)===_nn(newOf.officeName); })[0];
+      if(!_ex && _zz(newOf.officeZip)){ var _zl=o.offices.filter(function(x){ return x && _zz(x.officeZip)===_zz(newOf.officeZip); }); if(_zl.length===1) _ex=_zl[0]; }
       if(!_ex){ if(!opt.keepAddress) o.offices.push(Object.assign(newOf,_sup)); }   // ver.20261201.23: 空いている項目だけ入れるとき（古い回答）は、消した事業所を戻さないよう足さない
+      else if(!opt.keepAddress){
+        // ver.20261201.26: 新しい回答（機関の情報を最後に直したあとの回答・手動の取り込み）は、事業所の支援体制を回答の内容にする
+        ['supportManagerName','supportManagerKana','supportManagerTitle','supportManagerNameEn','supportManagerTitleEn','supporterCount','supportStaffCount'].forEach(function(k){ if(_sup[k]) _ex[k]=_sup[k]; });
+        if(_sup.attachments){ if(!_ex.attachments||typeof _ex.attachments!=='object') _ex.attachments={}; Object.keys(_sup.attachments).forEach(function(kk){ _ex.attachments[kk]=_sup.attachments[kk]; }); }
+      }
       else {
         Object.keys(_sup).forEach(function(k){
           if(k==='attachments'){
