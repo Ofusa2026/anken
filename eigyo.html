@@ -344,7 +344,7 @@ tr.row-over:hover,tr.row-soon:hover{background:#fde8e8;}
     <div>
       <h1 class="page-title">営業管理システム</h1>
       <div class="page-subtitle">登録支援機関登録簿ベースの新規開拓リスト</div>
-      <div class="ver">ver.20261130.02</div>
+      <div class="ver">ver.20261201.01</div>
     </div>
     <div class="toolbar" style="display:none;"></div>
   </div>
@@ -620,6 +620,28 @@ tr.row-over:hover,tr.row-soon:hover{background:#fde8e8;}
 </div>
 
 
+<!-- ver.20261201.01: 契約書の作成 -->
+<div class="overlay" id="kcOv" style="z-index:62;"></div>
+<div id="kcBox" style="display:none;position:fixed;z-index:63;top:50%;left:50%;transform:translate(-50%,-50%);
+     width:min(1280px,97vw);height:92vh;overflow:hidden;background:#fff;border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.2);">
+  <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 20px;border-bottom:1px solid var(--line);">
+    <h2 id="kcTitle" style="margin:0;font-size:17px;color:var(--accent);">契約書の作成</h2>
+    <div style="display:flex;gap:8px;"><button class="btn" onclick="kcWord()">📄 Wordで保存</button><button class="btn btn-primary" onclick="kcPrint()">🖨 印刷・PDF</button><button class="btn btn-sm" onclick="closeContract()">✕</button></div>
+  </div>
+  <div style="display:flex;height:calc(92vh - 58px);">
+    <div style="width:620px;flex-shrink:0;overflow-y:auto;padding:14px 18px;border-right:1px solid var(--line);">
+      <div id="kcMsg" class="msg"></div>
+      <div id="kcForm"></div>
+      <div style="margin:14px 0 4px;font-weight:700;font-size:13px;">作成履歴</div>
+      <div id="kcHist"></div>
+    </div>
+    <div style="flex:1;overflow-y:auto;background:#eef2f7;padding:18px;">
+      <div class="sub" style="font-size:11.5px;margin-bottom:6px;">文面はここで直接直せます（黄色は空欄。出力すると空白になります）。左の入力を変えると作り直します。</div>
+      <div id="kcPreview" contenteditable="true" oninput="kcOnEdit()" style="background:#fff;max-width:760px;margin:0 auto;padding:40px 48px;box-shadow:0 2px 10px rgba(0,0,0,.12);font-family:'Yu Mincho','Hiragino Mincho ProN',serif;font-size:13.5px;line-height:1.8;outline:none;"></div>
+    </div>
+  </div>
+</div>
+<style>#kcPreview h1{text-align:center;font-size:21px;letter-spacing:.2em;margin:0 0 16px;}#kcPreview h2{font-size:14px;margin:0;}#kcPreview h3{font-size:14px;margin:12px 0 2px;}#kcPreview p{margin:0 0 4px;}#kcPreview p.ind{padding-left:1.5em;}#kcPreview p.note{font-size:12px;}#kcPreview .sign{margin-top:20px;}#kcPreview .sign td{vertical-align:top;padding:6px 8px;}#kcPreview .sign td.who{white-space:nowrap;font-weight:700;}#kcPreview table.fee{width:100%;border-collapse:collapse;margin:8px 0;}#kcPreview table.fee th,#kcPreview table.fee td{border:1px solid #333;padding:4px 6px;font-size:12.5px;}#kcPreview table.fee th{background:#eee;}#kcPreview table.fee td.r{text-align:right;}#kcPreview .pb{border-top:2px dashed #cbd5e0;margin:22px -48px;}</style>
 <!-- ver.20261029.08: 会社ごとの提案金額 -->
 <div class="overlay" id="ppOv" onclick="closeProposal()" style="z-index:62;"></div>
 <div id="ppBox" style="display:none;position:fixed;z-index:63;top:50%;left:50%;transform:translate(-50%,-50%);
@@ -1780,7 +1802,7 @@ function renderDrawer(){
   el('dSub').innerHTML = '<span class="sub">'+esc(x.reg_no)+' ／ 登録日 '+esc(x.reg_date||'-')+'</span>'
     + (x.is_client?'<span class="tag t-client">既存顧客</span>':'')
     + (x.is_suspended?'<span class="tag t-susp">休止届出</span>':'')
-    + '<div style="margin-top:8px;"><button class="btn btn-sm btn-primary" onclick="openQuote()">📄 この先の見積書を作成</button> <button class="btn btn-sm" onclick="openProposal()">💴 提案金額・料金表</button></div>';
+    + '<div style="margin-top:8px;"><button class="btn btn-sm btn-primary" onclick="openQuote()">📄 この先の見積書を作成</button> <button class="btn btn-sm" onclick="openProposal()">💴 提案金額・料金表</button> <button class="btn btn-sm" onclick="openContract()">📝 契約書を作成</button></div>';
 
   var offices = '';
   try{
@@ -4696,6 +4718,214 @@ function _ppJisseki(){
   }).catch(function(){ return label(b.ym,b.count); });
 }
 /* ver.20261030.02: 料金表PDFを作って、この会社の資料に保存する（御礼文にリンクが自動で入る） */
+/* ===== ver.20261201.01: 契約書の作成（業務委託契約書／取引基本契約書）=====
+   ・ひな形は2つ（KC_TPLS）。業務委託契約書＝受け入れ企業から直接依頼を受ける形（報酬は別紙の表）／取引基本契約書＝登録支援機関・紹介会社と継続取引する形（報酬は条文）
+   ・甲の名称・住所・代表者は営シスの会社から、報酬はその会社の提案金額（proposal_prices。無ければ標準料金）から入れる
+   ・金額の税抜／税込は画面で選ぶ（入力・保存は税抜。税込は×1.1）
+   ・できた文面はその場で直せる（直した文面は欄を変えると作り直す）。Word／印刷・PDFで出し、eigyo_leads.contract_docs に履歴を残す */
+var KC_APP = { '認定':'在留資格認定証明書交付申請', '変更':'在留資格変更許可申請', '更新':'在留期間更新許可申請' };
+var KC_VISA = { tg:'特定技能', gj2:'技術・人文知識・国際業務', gj:'技能実習', ot_kazoku:'家族滞在' };
+var KC_OTSU = { addr:'〒144-0052　東京都大田区蒲田5丁目11-10　FUNDES蒲田8階', name:'大房行政書士法人' };
+var KC_TPLS = {
+  torihiki:{ l:'取引基本契約書', d:'登録支援機関・紹介会社と継続して取引する形（タカラエージェントの形・報酬は条文に書く）' },
+  gyomu:{ l:'業務委託契約書', d:'受け入れ企業から直接依頼を受ける形（西武プリンスホテルズの形・報酬は別紙の表）' }
+};
+var _kc = null;   // {tpl, tax, f:{co,addr,rep,date,otsuRep}, rows:[{visa,app,price,note}], opt:{refund,viet,shadan}, html}
+function _kcYen(n){ return Number(n||0).toLocaleString(); }
+function _kcAmt(p){ if(p==null||p==='') return null; var n=Number(p); return _kc.tax==='in'?Math.round(n*1.1):n; }
+function _kcTaxL(){ return _kc.tax==='in'?'税込':'税抜'; }
+// 提案金額（無ければ標準）から報酬の行を作る：在留資格と申請の種類がはっきりしている項目だけ
+function _kcRowsFromLead(lead){
+  var p=lead&&lead.proposal_prices; if(typeof p==='string'){ try{ p=JSON.parse(p); }catch(e){ p=null; } }
+  var items=(p&&p.items)||{}, rows=[];
+  PP_STD.forEach(function(s){ s.items.forEach(function(it){
+    var pre=it.k.split('_')[0], visa=KC_VISA[it.k]||KC_VISA[pre]; if(!visa) return;
+    if(it.k==='tg_kokko') return;
+    var v=items[it.k]||{}, show=(v.show===undefined?!it.off:!!v.show), price=(v.price===undefined?it.price:v.price);
+    if(!show) return;
+    var app=String(it.app||'').split('_')[0], appL=KC_APP[app]||'', sub=(it.app||'').indexOf('転職有')>=0?'（転職有）':((it.app||'').indexOf('転職無')>=0?'（転職無）':'');
+    rows.push({ visa:visa, app:appL?appL+sub:'（申請の種類）', price:price, note:(app==='変更'||app==='更新')?'別途手数料あり':'' });
+  }); });
+  return rows;
+}
+function openContract(){
+  if(!curLead) return;
+  var x=curLead, addr=[x.zip?'〒'+x.zip:'', [x.pref,x.city,x.address].filter(Boolean).join('')].filter(Boolean).join('　');
+  _kc={ tpl:'torihiki', tax:'out', f:{ co:x.name||'', addr:addr, rep:x.rep_name||'', date:'', otsuRep:'代表社員　大房　明良' },
+        rows:_kcRowsFromLead(x), opt:{ refund:true, viet:false }, html:null };
+  el('kcTitle').textContent='契約書の作成：'+(x.name||'');
+  showMsg('kcMsg','','');
+  el('kcOv').style.display='block'; el('kcBox').style.display='block';
+  _kcRenderForm(); _kcRenderHist();
+}
+function closeContract(){ el('kcOv').style.display='none'; el('kcBox').style.display='none'; }
+function _kcRenderForm(){
+  var inp='width:100%;box-sizing:border-box;padding:5px 6px;border:1px solid var(--line);border-radius:6px;font-size:12.5px;';
+  var h='<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">'
+    + Object.keys(KC_TPLS).map(function(k){ var on=_kc.tpl===k; return '<button class="btn btn-sm'+(on?' btn-primary':'')+'" onclick="kcSet(\'tpl\',\''+k+'\')" title="'+esc(KC_TPLS[k].d)+'">'+esc(KC_TPLS[k].l)+'</button>'; }).join('')
+    + '<span style="flex:1"></span>金額：'
+    + ['out','in'].map(function(k){ var on=_kc.tax===k; return '<button class="btn btn-sm'+(on?' btn-primary':'')+'" onclick="kcSet(\'tax\',\''+k+'\')">'+(k==='in'?'税込':'税抜')+'</button>'; }).join('')
+    + '</div><div class="sub" style="font-size:11.5px;margin-bottom:8px;">'+esc(KC_TPLS[_kc.tpl].d)+'</div>'
+    + '<div style="display:grid;grid-template-columns:110px 1fr;gap:6px 8px;align-items:center;font-size:12.5px;">'
+    + '<label>甲（名称）</label><input style="'+inp+'" value="'+esc(_kc.f.co)+'" oninput="kcF(\'co\',this.value)">'
+    + '<label>甲（住所）</label><input style="'+inp+'" value="'+esc(_kc.f.addr)+'" oninput="kcF(\'addr\',this.value)">'
+    + '<label>甲（代表者）</label><input style="'+inp+'" value="'+esc(_kc.f.rep)+'" placeholder="例：代表取締役　山田 太郎" oninput="kcF(\'rep\',this.value)">'
+    + '<label>乙（代表者）</label><input style="'+inp+'" value="'+esc(_kc.f.otsuRep)+'" oninput="kcF(\'otsuRep\',this.value)">'
+    + '<label>契約日</label><input style="'+inp+'" value="'+esc(_kc.f.date)+'" placeholder="空欄なら「　　年　　月　　日」（手書き）" oninput="kcF(\'date\',this.value)">'
+    + '</div>'
+    + '<div style="margin:10px 0 4px;font-weight:700;font-size:13px;">報酬（1名・1申請あたり／入力は税抜）</div>'
+    + '<table style="width:100%;border-collapse:collapse;font-size:12.5px;"><tr style="color:#718096;font-size:11px;"><th style="text-align:left;width:30%;">在留資格</th><th style="text-align:left;width:34%;">申請の種類</th><th style="text-align:left;width:86px;">金額（税抜）</th><th style="text-align:left;">備考</th><th style="width:34px;"></th></tr>'
+    + _kc.rows.map(function(r,i){
+        return '<tr><td><input style="'+inp+'" value="'+esc(r.visa)+'" oninput="kcR('+i+',\'visa\',this.value)"></td>'
+          + '<td><input style="'+inp+'" value="'+esc(r.app)+'" oninput="kcR('+i+',\'app\',this.value)"></td>'
+          + '<td><input style="'+inp+'" value="'+(r.price==null?'':esc(r.price))+'" placeholder="要相談" inputmode="numeric" oninput="kcR('+i+',\'price\',this.value)"></td>'
+          + '<td><input style="'+inp+'" value="'+esc(r.note||'')+'" oninput="kcR('+i+',\'note\',this.value)"></td>'
+          + '<td><button class="btn btn-sm" onclick="kcDelRow('+i+')" title="この行を外す">✕</button></td></tr>';
+      }).join('')
+    + '</table><button class="btn btn-sm" style="margin-top:4px;" onclick="kcAddRow()">＋ 行を追加</button>'
+    + '<div style="margin-top:10px;font-size:12.5px;display:flex;flex-direction:column;gap:4px;">'
+    + (_kc.tpl==='torihiki'
+        ? '<label><input type="checkbox" '+(_kc.opt.refund?'checked':'')+' onchange="kcO(\'refund\',this.checked)"> 不許可のときは報酬を全額返金する（第4条2項）</label>'
+        : '<label><input type="checkbox" '+(_kc.opt.viet?'checked':'')+' onchange="kcO(\'viet\',this.checked)"> 窓口での受取・駐日ベトナム大使館への推薦者表の手続きを業務に含める（報酬に含む）</label>')
+    + '</div>';
+  el('kcForm').innerHTML=h;
+  _kcPreview();
+}
+function _kcEditedOk(){ if(_kc.html==null) return true; if(!confirm('文面を直した内容は消えて、入力した内容で作り直します。よろしいですか？')) return false; _kc.html=null; return true; }
+function kcSet(k,v){ if(_kc[k]===v) return; if(!_kcEditedOk()){ return; } _kc[k]=v; _kcRenderForm(); }
+function kcO(k,v){ if(!_kcEditedOk()){ _kcRenderForm(); return; } _kc.opt[k]=v; _kcPreview(); }
+var _kcT=null;
+function _kcSoon(){ clearTimeout(_kcT); _kcT=setTimeout(_kcPreview,250); }
+function kcF(k,v){ if(_kc.html!=null){ _kc.html=null; showMsg('kcMsg','入力を変えたので、文面を作り直しました（直した文面は消えました）','err'); } _kc.f[k]=v; _kcSoon(); }
+function kcR(i,k,v){ if(_kc.html!=null){ _kc.html=null; showMsg('kcMsg','入力を変えたので、文面を作り直しました（直した文面は消えました）','err'); } if(k==='price'){ v=String(v).replace(/[,，円\s]/g,'').replace(/[０-９]/g,function(c){ return String.fromCharCode(c.charCodeAt(0)-65248); }); v=v===''?null:(isNaN(+v)?null:+v); } _kc.rows[i][k]=v; _kcSoon(); }
+function kcAddRow(){ if(!_kcEditedOk()) return; _kc.rows.push({visa:'',app:'',price:null,note:''}); _kcRenderForm(); }
+function kcDelRow(i){ if(!_kcEditedOk()) return; _kc.rows.splice(i,1); _kcRenderForm(); }
+function _kcPreview(){
+  var pv=el('kcPreview'); if(!pv) return;
+  pv.innerHTML=(_kc.html!=null)?_kc.html:_kcDocHtml();
+}
+function kcOnEdit(){ _kc.html=el('kcPreview').innerHTML; }
+function _kcAppShort(a){ a=String(a||''); var k=a.indexOf('認定')>=0?'認定':(a.indexOf('変更')>=0?'変更':(a.indexOf('更新')>=0?'更新':a)); var m=a.match(/（転職[有無]）/); return k+(m&&k!==a?m[0]:''); }
+function _kcE(s){ return esc(s==null?'':String(s)); }
+function _kcBlank(s, w){ return s?_kcE(s):'<span style="display:inline-block;min-width:'+(w||120)+'px;background:#fff59d;">&nbsp;</span>'; }
+function _kcDateL(){ return _kc.f.date?_kcE(_kc.f.date):'　　　　年　　月　　日'; }
+// 第2条の対象：行の在留資格ごとに申請の種類をまとめる
+function _kcScopeLines(){
+  var order=[], m={};
+  _kc.rows.forEach(function(r){ var v=String(r.visa||'').trim(), a=String(r.app||'').replace(/（転職[有無]）/,'').trim(); if(!v||!a) return; if(!m[v]){ m[v]=[]; order.push(v); } if(m[v].indexOf(a)<0) m[v].push(a); });
+  var num=['（１）','（２）','（３）','（４）','（５）','（６）','（７）','（８）','（９）','（10）'];
+  return order.map(function(v,i){ var a=m[v], t=a.length>1?a.slice(0,-1).join('、')+'及び'+a[a.length-1]:a[0]; return (num[i]||'（'+(i+1)+'）')+'在留資格「'+_kcE(v)+'」に係る'+_kcE(t); });
+}
+function _kcDocHtml(){
+  var p=function(t,cls){ return '<p'+(cls?' class="'+cls+'"':'')+'>'+t+'</p>'; }, h=function(t){ return '<h3>'+t+'</h3>'; };
+  var co=_kcBlank(_kc.f.co,200), tax=_kcTaxL();
+  var sign='<div class="sign">'+p(_kcDateL())
+    + '<table class="sg"><tr><td class="who">甲'+(_kc.tpl==='gyomu'?'（委託者）':'')+'</td><td>住所　'+_kcBlank(_kc.f.addr,260)+'<br>名称　'+co+'<br>代表者　'+_kcBlank(_kc.f.rep,180)+'　　　　印</td></tr>'
+    + '<tr><td class="who">乙'+(_kc.tpl==='gyomu'?'（受任者）':'')+'</td><td>住所　'+_kcE(KC_OTSU.addr)+'<br>名称　'+_kcE(KC_OTSU.name)+'<br>代表者　'+_kcBlank(_kc.f.otsuRep,180)+'　　　　印</td></tr></table></div>';
+  if(_kc.tpl==='torihiki'){
+    var lines=_kc.rows.filter(function(r){ return r.visa||r.app; }).map(function(r){ var a=_kcAmt(r.price); return '（'+_kcE(r.visa)+'・'+_kcE(_kcAppShort(r.app))+'）　着手時　'+(a==null?'要相談':'金'+_kcYen(a)+'円（'+tax+'）')+(r.note?'　※'+_kcE(r.note):''); });
+    var n=4;
+    return '<h1>取引基本契約書</h1>'
+      + p(co+'（以下「甲」という。）と'+_kcE(KC_OTSU.name)+'（以下「乙」という。）は、甲乙間の継続取引に関して、以下の内容の取引基本契約を締結する。')
+      + h('第１条（目的）')+p('本契約は、甲が乙に対して在留資格申請手続き業務の委任を継続的におこなうにあたり、その基本的条件を定めるものとする。')
+      + h('第２条（基本契約性）')+p('本契約は、甲を委任者とし乙を受任者とする在留資格申請手続き業務の個別委任契約（以下「個別契約」という。）のすべてに適用されるものとする。但し、個別契約において本契約と異なる事項を定めた場合、個別契約が本契約に優先する。')
+      + h('第３条（個別契約）')+p('個別契約は、乙が所定の見積書を甲に提示し、甲がこれを承諾することにより成立する。')
+      + h('第４条（報酬'+(_kc.opt.refund?'及び返金条件':'')+'）')+p('報酬は在留資格申請手続き業務1件につき、甲は乙に下記のとおり支払う。')
+      + lines.map(function(t){ return p(t,'ind'); }).join('')
+      + (_kc.tax==='out'?p('上記の金額は消費税抜きの額とし、甲は別途消費税相当額を支払う。在留資格変更許可及び在留期間更新許可の際に必要となる手数料（収入印紙代）は、別途甲又は申請人の負担とする。'):p('在留資格変更許可及び在留期間更新許可の際に必要となる手数料（収入印紙代）は、上記に含まれない限り、別途甲又は申請人の負担とする。'))
+      + (_kc.opt.refund?p('２　在留資格申請手続きが不許可の場合は、乙は甲に対し当該申請に関する報酬を全額返金する。ただし、返金にかかる振込手数料は甲が負担する。'):'')
+      + h('第５条（秘密保持）')+p('甲及び乙は、本契約及び個別契約により知り得た情報、機密を第三者に無断で開示又は漏洩してはならない。')
+      + h('第６条（解約）')+p('甲及び乙は、相手方に対して２ヶ月以上の予告期間をおいた書面による通知をもって、本契約を解約することができる。')
+      + h('第７条（解除）')+p('１．甲及び乙は、相手方が本契約又は個別契約の各条項に違反した場合、相手方に対して違反の是正を書面により申し入れ、その後３０日を経過するもなお是正されない場合は、本契約又は個別契約の全部若しくは一部を解除することができる。')
+      + p('２．甲及び乙は、相手方が次の各号の一に該当するときは、相手方に対して何等の催告なしに本契約又は個別契約の全部若しくは一部を解除することができる。')
+      + ['差押、仮差押、仮処分、強制執行、競売等の申立を受け、又は滞納処分、保全差押を受け、若しくはこれらの申立、処分を受けるおそれのある事由が生じたとき。','支払停止若しくは支払不能に陥ったとき、又は手形交換所から不渡り処分若しくは取引停止手形処分を受けたとき。','破産、再生手続開始、更生手続開始、私的整理手続開始、特別清算の申し立てがあったとき。','営業の停止又は解散。','反社会勢力とのかかわりがある、又はそのおそれがあると認められる相当の事由があるとき。'].map(function(t,i){ return p('（'+(i+1)+'）'+t,'ind'); }).join('')
+      + h('第８条（損害賠償）')+p('甲又は乙は、相手方が本契約又は個別契約の各条項に違反した場合、若しくは第６条に基づき本契約を解約した場合、これによって被った損害の賠償を相手方に請求できる。')
+      + h('第９条（契約期間）')+p('本契約の有効期間は、契約締結日より1年間とし、期間満了２ヶ月前までに甲又は乙から相手方に対し本契約改廃の意思表示がなされないときは、本契約は同内容にて自動的に１年間更新されるものとし、以後も同様とする。')
+      + h('第10条（合意管轄）')+p('本契約及びこれに関連する一切の紛争を裁判によって解決する場合、東京地方裁判所を第一審の専属的合意管轄裁判所とする。')
+      + h('第11条（協議）')+p('本契約に定めのない事項については、甲乙協議の上、解決をする。')
+      + p('本契約の成立を証するため本書２通を作成し、当事者が記名押印の上、甲乙各１通を保有する。')
+      + sign;
+  }
+  // 業務委託契約書
+  var scope=_kcScopeLines(), viet=_kc.opt.viet;
+  var tbl='<table class="fee"><tr><th>在留資格</th><th>申請の種類</th><th>報酬（円）</th><th>備考</th></tr>'
+    + _kc.rows.filter(function(r){ return r.visa||r.app; }).map(function(r){ var a=_kcAmt(r.price); return '<tr><td>'+_kcE(r.visa)+'</td><td>'+_kcE(r.app)+'</td><td class="r">'+(a==null?'要相談':_kcYen(a))+'</td><td>'+_kcE(r.note||'')+'</td></tr>'; }).join('')+'</table>';
+  return '<h1>業務委託契約書</h1>'
+    + p(co+'（以下「甲」という。）と'+_kcE(KC_OTSU.name)+'（以下「乙」という。）は、甲が雇用し又は受け入れる外国人の在留諸申請に関する業務の委託について、次のとおり契約（以下「本契約」という。）を締結する。')
+    + h('第１条（目的）')+p('甲は乙に対し、甲が雇用し又は受け入れる外国人（以下「申請人」という。）に係る出入国在留管理庁への在留諸申請に関する業務（以下「本業務」という。）を委託し、乙はこれを受任する。個々の申請は、甲が乙に依頼し、乙がこれを承諾したときに、本契約の内容で成立するものとする。')
+    + h('第２条（委託業務の範囲）')+p('１　本業務の対象は、次の申請とする。')+(scope.length?scope:['（１）'+_kcBlank('',300)]).map(function(t){ return p(t,'ind'); }).join('')
+    + p('２　本業務には、申請書類の作成、申請取次'+(viet?'、在留カード等の窓口での受取、駐日ベトナム大使館への推薦者表に係る手続き':'')+'、及びこれらに付随する相談・連絡調整を含む。')
+    + p('３　前二項に定めのない業務を依頼する場合は、甲乙協議のうえ別途定める。')
+    + h('第３条（報酬）')+p('１　本業務の報酬は、別紙「報酬一覧」のとおりとし、申請人１名の１申請ごとに算定する。')
+    + p(_kc.tax==='out'?'２　別紙の金額は消費税抜きの額とし、甲は別途消費税相当額を支払う。':'２　別紙の金額は消費税込みの額とする。')
+    + (viet?p('３　前条第２項に定める窓口での受取及び推薦者表に係る手続きは報酬に含まれるものとし、乙はこれらについて別途費用を請求しない。'):'')
+    + h('第４条（実費の負担）')+p('在留資格変更許可及び在留期間更新許可の際に必要となる手数料（収入印紙代）その他申請に係る法定の手数料は、申請人又は甲が負担するものとし、乙はこれを負担しない。')
+    + h('第５条（請求及び支払）')+p('１　乙は、申請が許可された月の末日を締日として、当該月に許可された申請に係る報酬を甲に請求する。')+p('２　甲は、前項の請求に係る報酬を、請求月の翌月末日までに乙の指定する銀行口座に振り込んで支払う。振込手数料は甲の負担とする。')
+    + h('第６条（資料の提供及び誓約）')+p('１　甲は、本業務に必要な資料及び情報を、乙の指定する期日までに提供する。')+p('２　甲は、次の事項を誓約し、申請人にもこれを遵守させる。')
+    + ['虚偽の書類を作成し、又は提出しないこと','出入国在留管理庁に対し、虚偽の申告をしないこと','勤務先、学校、公的機関等、作成主体の異なる書類を作成せず、乙にもその作成を求めないこと'].map(function(t,i){ return p('（'+'１２３'[i]+'）'+t,'ind'); }).join('')
+    + p('３　出入国在留管理庁から追加資料の提出等を求められた場合、甲は速やかに協力する。')
+    + h('第７条（業務の遂行）')+p('１　乙は、法令及び行政書士の職責に従い、善良な管理者の注意をもって本業務を遂行する。')+p('２　乙は、本業務の遂行にあたり、所属する他の行政書士又は補助者を従事させることができる。')
+    + h('第８条（結果の非保証）')+p('許可・不許可の判断は出入国在留管理庁の裁量によるものであり、乙は許可を保証するものではない。甲又は申請人が提供した資料又は情報の誤り又は不足に起因する結果について、乙は責任を負わない。')
+    + h('第９条（秘密保持及び個人情報）')+p('１　甲及び乙は、本契約を通じて知り得た相手方及び申請人の秘密を、正当な理由なく第三者に漏洩しない。本契約終了後も同様とする。')+p('２　乙は、取得した個人情報を本業務の遂行に必要な範囲でのみ利用し、適切に管理する。')
+    + h('第10条（契約の解除）')+p('１　甲又は乙は、相手方が本契約に違反し、相当の期間を定めた催告後も是正しないとき、又は報酬の支払いを遅滞したときは、本契約を解除することができる。')
+    + p('２　甲（その役員及び従業員を含む。）が第６条第２項に違反したとき、又は乙の従業員に対し暴言、威圧的な言動その他のハラスメント行為を行ったときは、乙は催告なく直ちに本契約を解除し、申請中の場合は取り下げ、申請前の場合は業務を中止することができる。')
+    + p('３　前二項により乙が本契約を解除した場合、支払済みの報酬は返還しない。これにより生じた結果について、乙は一切の責任を負わない。')
+    + h('第11条（反社会的勢力の排除）')+p('甲及び乙は、自己が暴力団その他の反社会的勢力に該当しないこと及び将来にわたり関与しないことを表明し、保証する。相手方がこれに違反したときは、催告なく本契約を解除することができる。')
+    + h('第12条（有効期間）')+p('１　本契約の有効期間は、締結日から１年間とする。期間満了の１か月前までに甲乙いずれからも書面による申出がないときは、同一条件でさらに１年間更新するものとし、以後も同様とする。')+p('２　本契約が終了した時点で手続き中の申請については、その申請が完了するまで本契約を適用する。')
+    + h('第13条（協議及び管轄）')+p('１　本契約に定めのない事項又は解釈に疑義が生じた事項は、甲乙誠実に協議のうえ解決する。')+p('２　本契約に関する紛争については、東京地方裁判所を第一審の専属的合意管轄裁判所とする。')
+    + p('本契約の成立を証するため、本書２通を作成し、甲乙記名押印のうえ各１通を保有する。')
+    + sign
+    + '<div class="pb"></div><h2>別紙</h2><h1 style="font-size:18px;">報酬一覧</h1>'+p('申請人１名・１申請あたりの金額（消費税'+(_kc.tax==='in'?'込み':'抜き')+'）')+tbl
+    + p('※１　在留資格変更許可申請及び在留期間更新許可申請の許可時に必要となる手数料（収入印紙代）は、申請人又は甲の負担とする（第４条）。','note')
+    + (viet?p('※２　駐日ベトナム大使館への推薦者表に係る手続き及び窓口での受取は、上記報酬に含まれ、別途費用はかからない（第３条第３項）。','note'):'')
+    + p('※'+(viet?'３':'２')+'　報酬は申請許可月の末日締めで請求し、翌月末日までに支払うものとする（第５条）。','note');
+}
+function _kcCss(){
+  return 'body{font-family:"Yu Mincho","Hiragino Mincho ProN","MS Mincho",serif;font-size:10.5pt;line-height:1.75;color:#111;}'
+    + 'h1{text-align:center;font-size:20px;letter-spacing:.2em;margin:0 0 18px;}h2{font-size:13px;margin:0;}h3{font-size:11pt;margin:12px 0 2px;}'
+    + 'p{margin:0 0 4px;text-align:justify;}p.ind{padding-left:1.5em;}p.note{font-size:9.5pt;}'
+    + '.sign{margin-top:22px;}.sign table.sg{margin-top:8px;border-collapse:collapse;}.sign td{vertical-align:top;padding:6px 8px;line-height:1.9;}.sign td.who{white-space:nowrap;font-weight:700;}'
+    + 'table.fee{width:100%;border-collapse:collapse;margin:8px 0 10px;}table.fee th,table.fee td{border:1px solid #333;padding:5px 7px;font-size:10pt;}table.fee th{background:#eee;}table.fee td.r{text-align:right;}'
+    + '.pb{page-break-before:always;break-before:page;height:1px;}';
+}
+function _kcFileName(){ return KC_TPLS[_kc.tpl].l+'_'+(_kc.f.co||'')+'様'; }
+function _kcBodyForOut(){ var h=(_kc.html!=null)?_kc.html:_kcDocHtml(); return h.replace(/<span style="display:inline-block;min-width:\d+px;background:#fff59d;">&nbsp;<\/span>/g,'<span style="display:inline-block;min-width:120px;">　　　　　　　　</span>'); }
+function kcWord(){
+  var html='<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"><title>'+esc(_kcFileName())+'</title><style>@page WordSection1{size:595.3pt 841.9pt;margin:25mm 22mm 22mm 22mm;}div.WordSection1{page:WordSection1;}'+_kcCss()+'</style></head><body><div class="WordSection1">'+_kcBodyForOut().replace(/<div class="pb"><\/div>/g,'<br style="page-break-before:always" clear="all">')+'</div></body></html>';
+  var blob=new Blob(['﻿',html],{type:'application/msword'}), a=document.createElement('a');
+  a.href=URL.createObjectURL(blob); a.download=_kcFileName()+'.doc'; document.body.appendChild(a); a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); },1000);
+  _kcSaveHist('Word');
+}
+function kcPrint(){
+  var w=window.open('','_blank','width=900,height=1200'); if(!w){ showMsg('kcMsg','ポップアップが止められました。許可してからもう一度押してください','err'); return; }
+  w.document.write('<html><head><meta charset="utf-8"><title>'+esc(_kcFileName())+'</title><style>@page{size:A4;margin:0;}body{margin:0;}table.wrap{width:100%;border-collapse:collapse;}table.wrap thead td{height:22mm;}table.wrap tfoot td{height:18mm;}table.wrap td.c{padding:0 22mm;}'+_kcCss()+'</style></head><body><table class="wrap"><thead><tr><td></td></tr></thead><tfoot><tr><td></td></tr></tfoot><tbody><tr><td class="c">'+_kcBodyForOut()+'</td></tr></tbody></table><script>window.onload=function(){window.print();}<\/script></body></html>');
+  w.document.close();
+  _kcSaveHist('印刷・PDF');
+}
+function _kcList(){ var a=curLead&&curLead.contract_docs; if(typeof a==='string'){ try{ a=JSON.parse(a); }catch(e){ a=[]; } } return Array.isArray(a)?a:[]; }
+function _kcSaveHist(how){
+  if(!curLead) return;
+  var by=(typeof currentUser!=='undefined'&&currentUser)?String(currentUser):'';
+  var rec={ at:new Date().toISOString(), by:by, how:how, tpl:_kc.tpl, tax:_kc.tax, f:_kc.f, rows:_kc.rows, opt:_kc.opt, html:_kc.html };
+  var list=[rec].concat(_kcList()).slice(0,30), reg=curLead.reg_no;
+  _sb.from('eigyo_leads').update({contract_docs:list}).eq('reg_no',reg).then(function(r){
+    if(r&&r.error){ showMsg('kcMsg','作成履歴を残せませんでした：'+r.error.message,'err'); return; }
+    curLead.contract_docs=list; _kcRenderHist();
+  });
+}
+function _kcRenderHist(){
+  var list=_kcList(), box=el('kcHist'); if(!box) return;
+  if(!list.length){ box.innerHTML='<div class="sub" style="font-size:11.5px;">まだ作成履歴はありません（Word・印刷で出すと残ります）</div>'; return; }
+  box.innerHTML=list.map(function(x,i){ var d=new Date(x.at); var ds=isNaN(d)?'':(d.getMonth()+1)+'/'+d.getDate()+' '+('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2);
+    return '<div style="display:flex;gap:8px;align-items:center;font-size:12px;padding:3px 0;border-bottom:1px solid #edf2f7;"><span style="color:#718096;min-width:80px;">'+esc(ds)+'</span><span style="flex:1;">'+esc((KC_TPLS[x.tpl]||{}).l||'')+'（'+(x.tax==='in'?'税込':'税抜')+'）・'+esc(x.how||'')+(x.html!=null?'・文面を修正':'')+'</span><span style="color:#718096;">'+esc(x.by||'')+'</span><button class="btn btn-sm" onclick="kcLoadHist('+i+')">読み込む</button></div>'; }).join('');
+}
+function kcLoadHist(i){
+  var x=_kcList()[i]; if(!x) return;
+  if(!confirm('この内容を読み込みます（いま入力している内容は消えます）。よろしいですか？')) return;
+  _kc={ tpl:x.tpl||'torihiki', tax:x.tax||'out', f:JSON.parse(JSON.stringify(x.f||{})), rows:JSON.parse(JSON.stringify(x.rows||[])), opt:JSON.parse(JSON.stringify(x.opt||{})), html:(x.html!=null?x.html:null) };
+  _kcRenderForm(); showMsg('kcMsg','作成履歴を読み込みました','ok');
+}
+
 function printProposal(){
   if(!curLead) return;
   var lead=curLead;
