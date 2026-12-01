@@ -344,7 +344,7 @@ tr.row-over:hover,tr.row-soon:hover{background:#fde8e8;}
     <div>
       <h1 class="page-title">営業管理システム</h1>
       <div class="page-subtitle">登録支援機関登録簿ベースの新規開拓リスト</div>
-      <div class="ver">ver.20261201.05</div>
+      <div class="ver">ver.20261201.06</div>
     </div>
     <div class="toolbar" style="display:none;"></div>
   </div>
@@ -4739,7 +4739,7 @@ var KC_APP = { '認定':'在留資格認定証明書交付申請', '変更':'在
 var KC_VISA = { tg:'特定技能', gj2:'技術・人文知識・国際業務', gj:'技能実習', ot_kazoku:'家族滞在' };
 var KC_OTSU = { addr:'〒144-0052　東京都大田区蒲田5丁目11-10　FUNDES蒲田8階', name:'大房行政書士法人' };
 var KC_TPLS = {
-  torihiki:{ l:'取引基本契約書', d:'登録支援機関・紹介会社と継続して取引する形（タカラエージェントの形・報酬は条文に書く）' },
+  torihiki:{ l:'取引基本契約書', d:'登録支援機関・紹介会社と継続して取引する形（タカラエージェントの形・報酬は別紙の表か条文に書く）' },
   gyomu:{ l:'業務委託契約書', d:'受け入れ企業から直接依頼を受ける形（西武プリンスホテルズの形・報酬は別紙の表）' }
 };
 var _kc = null;   // {tpl, tax, f:{co,addr,rep,date,otsuRep}, rows:[{visa,app,price,note}], opt:{refund,viet,shadan}, html}
@@ -4764,7 +4764,7 @@ function openContract(){
   if(!curLead) return;
   var x=curLead, addr=[x.zip?'〒'+x.zip:'', [x.pref,x.city,x.address].filter(Boolean).join('')].filter(Boolean).join('　');
   _kc={ tpl:'torihiki', tax:'out', f:{ co:x.name||'', addr:addr, rep:x.rep_name||'', date:'', otsuRep:'代表社員　大房　明良' },
-        rows:_kcRowsFromLead(x), opt:{ refund:true, viet:false }, html:null };
+        rows:_kcRowsFromLead(x), opt:{ refund:true, viet:false, beshi:true }, html:null };
   el('kcTitle').textContent='契約書の作成：'+(x.name||'');
   showMsg('kcMsg','','');
   el('kcOv').style.display='block'; el('kcBox').style.display='block';
@@ -4797,7 +4797,8 @@ function _kcRenderForm(){
     + '</table><button class="btn btn-sm" style="margin-top:4px;" onclick="kcAddRow()">＋ 行を追加</button>'
     + '<div style="margin-top:10px;font-size:12.5px;display:flex;flex-direction:column;gap:4px;">'
     + (_kc.tpl==='torihiki'
-        ? '<label><input type="checkbox" '+(_kc.opt.refund?'checked':'')+' onchange="kcO(\'refund\',this.checked)"> 不許可のときは報酬を全額返金する（第4条2項）</label>'
+        ? '<label><input type="checkbox" '+(_kc.opt.beshi?'checked':'')+' onchange="kcO(\'beshi\',this.checked)"> 報酬は別紙の表にする（項目が多いとき見やすい）</label>'
+          + '<label><input type="checkbox" '+(_kc.opt.refund?'checked':'')+' onchange="kcO(\'refund\',this.checked)"> 不許可のときは報酬を全額返金する（第4条2項）</label>'
         : '<label><input type="checkbox" '+(_kc.opt.viet?'checked':'')+' onchange="kcO(\'viet\',this.checked)"> 窓口での受取・駐日ベトナム大使館への推薦者表の手続きを業務に含める（報酬に含む）</label>')
     + '</div>'
     /* ver.20261201.04: 特約・追記の欄（協議の条の前に「第○条（特約）」として入る。1行＝1項） */
@@ -4850,6 +4851,10 @@ function _kcScopeLines(){
   var num=['（１）','（２）','（３）','（４）','（５）','（６）','（７）','（８）','（９）','（10）'];
   return order.map(function(v,i){ var a=m[v], t=a.length>1?a.slice(0,-1).join('、')+'及び'+a[a.length-1]:a[0]; return (num[i]||'（'+(i+1)+'）')+'在留資格「'+_kcE(v)+'」に係る'+_kcE(t); });
 }
+function _kcFeeTbl(){
+  return '<table class="fee"><tr><th>在留資格</th><th>申請の種類</th><th>報酬（円）</th><th>備考</th></tr>'
+    + _kc.rows.filter(function(r){ return r.visa||r.app; }).map(function(r){ var a=_kcAmt(r.price); return '<tr><td>'+_kcE(r.visa)+'</td><td>'+_kcE(r.app)+'</td><td class="r">'+(a==null?'要相談':_kcYen(a))+'</td><td>'+_kcE(r.note||'')+'</td></tr>'; }).join('')+'</table>';
+}
 function _kcDocHtml(){
   var p=function(t,cls){ return '<p'+(cls?' class="'+cls+'"':'')+'>'+t+'</p>'; }, h=function(t){ return '<h3>'+t+'</h3>'; };
   var co=_kcBlank(_kc.f.co,200), tax=_kcTaxL();
@@ -4864,9 +4869,13 @@ function _kcDocHtml(){
       + h('第１条（目的）')+p('本契約は、甲が乙に対して在留資格申請手続き業務の委任を継続的におこなうにあたり、その基本的条件を定めるものとする。')
       + h('第２条（基本契約性）')+p('本契約は、甲を委任者とし乙を受任者とする在留資格申請手続き業務の個別委任契約（以下「個別契約」という。）のすべてに適用されるものとする。但し、個別契約において本契約と異なる事項を定めた場合、個別契約が本契約に優先する。')
       + h('第３条（個別契約）')+p('個別契約は、乙が所定の見積書を甲に提示し、甲がこれを承諾することにより成立する。')
-      + h('第４条（報酬'+(_kc.opt.refund?'及び返金条件':'')+'）')+p('報酬は在留資格申請手続き業務1件につき、甲は乙に下記のとおり支払う。')
-      + lines.map(function(t){ return p(t,'ind'); }).join('')
-      + (_kc.tax==='out'?p('上記の金額は消費税抜きの額とし、甲は別途消費税相当額を支払う。在留資格変更許可及び在留期間更新許可の際に必要となる手数料（収入印紙代）は、別途甲又は申請人の負担とする。'):p('在留資格変更許可及び在留期間更新許可の際に必要となる手数料（収入印紙代）は、上記に含まれない限り、別途甲又は申請人の負担とする。'))
+      + h('第４条（報酬'+(_kc.opt.refund?'及び返金条件':'')+'）')
+      + (_kc.opt.beshi
+          ? p('１　報酬は、在留資格申請手続き業務1件につき、別紙「報酬一覧」のとおりとし、甲は着手時に乙に支払う。別紙は本契約の一部を構成する。')
+            + (_kc.tax==='out'?p('　別紙の金額は消費税抜きの額とし、甲は別途消費税相当額を支払う。在留資格変更許可及び在留期間更新許可の際に必要となる手数料（収入印紙代）は、別途甲又は申請人の負担とする。'):p('　在留資格変更許可及び在留期間更新許可の際に必要となる手数料（収入印紙代）は、別紙の金額に含まれない限り、別途甲又は申請人の負担とする。'))
+          : p('報酬は在留資格申請手続き業務1件につき、甲は乙に下記のとおり支払う。')
+            + lines.map(function(t){ return p(t,'ind'); }).join('')
+            + (_kc.tax==='out'?p('上記の金額は消費税抜きの額とし、甲は別途消費税相当額を支払う。在留資格変更許可及び在留期間更新許可の際に必要となる手数料（収入印紙代）は、別途甲又は申請人の負担とする。'):p('在留資格変更許可及び在留期間更新許可の際に必要となる手数料（収入印紙代）は、上記に含まれない限り、別途甲又は申請人の負担とする。')))
       + (_kc.opt.refund?p('２　在留資格申請手続きが不許可の場合は、乙は甲に対し当該申請に関する報酬を全額返金する。ただし、返金にかかる振込手数料は甲が負担する。'):'')
       + h('第５条（秘密保持）')+p('甲及び乙は、本契約及び個別契約により知り得た情報、機密を第三者に無断で開示又は漏洩してはならない。')
       + h('第６条（解約）')+p('甲及び乙は、相手方に対して２ヶ月以上の予告期間をおいた書面による通知をもって、本契約を解約することができる。')
@@ -4879,12 +4888,15 @@ function _kcDocHtml(){
       + h('第'+(_kcExtraParas().length?11:10)+'条（合意管轄）')+p('本契約及びこれに関連する一切の紛争を裁判によって解決する場合、東京地方裁判所を第一審の専属的合意管轄裁判所とする。')
       + h('第'+(_kcExtraParas().length?12:11)+'条（協議）')+p('本契約に定めのない事項については、甲乙協議の上、解決をする。')
       + p('本契約の成立を証するため本書２通を作成し、当事者が記名押印の上、甲乙各１通を保有する。')
-      + sign;
+      + sign
+      + (_kc.opt.beshi?'<div class="pb"></div><h2>別紙</h2><h1 style="font-size:18px;">報酬一覧</h1>'+p('在留資格申請手続き業務1件（申請人１名・１申請）あたりの金額（消費税'+(_kc.tax==='in'?'込み':'抜き')+'）')+_kcFeeTbl()
+          + p('※１　報酬は着手時に支払うものとする（第４条第１項）。','note')
+          + p('※２　在留資格変更許可申請及び在留期間更新許可申請の許可時に必要となる手数料（収入印紙代）は、甲又は申請人の負担とする（第４条第１項）。','note')
+          + (_kc.opt.refund?p('※３　不許可の場合は、当該申請の報酬を全額返金する（第４条第２項）。','note'):''):'');
   }
   // 業務委託契約書
   var scope=_kcScopeLines(), viet=_kc.opt.viet;
-  var tbl='<table class="fee"><tr><th>在留資格</th><th>申請の種類</th><th>報酬（円）</th><th>備考</th></tr>'
-    + _kc.rows.filter(function(r){ return r.visa||r.app; }).map(function(r){ var a=_kcAmt(r.price); return '<tr><td>'+_kcE(r.visa)+'</td><td>'+_kcE(r.app)+'</td><td class="r">'+(a==null?'要相談':_kcYen(a))+'</td><td>'+_kcE(r.note||'')+'</td></tr>'; }).join('')+'</table>';
+  var tbl=_kcFeeTbl();
   return '<h1>業務委託契約書</h1>'
     + p(co+'（以下「甲」という。）と'+_kcE(KC_OTSU.name)+'（以下「乙」という。）は、甲が雇用し又は受け入れる外国人の在留諸申請に関する業務の委託について、次のとおり契約（以下「本契約」という。）を締結する。')
     + h('第１条（目的）')+p('甲は乙に対し、甲が雇用し又は受け入れる外国人（以下「申請人」という。）に係る出入国在留管理庁への在留諸申請に関する業務（以下「本業務」という。）を委託し、乙はこれを受任する。個々の申請は、甲が乙に依頼し、乙がこれを承諾したときに、本契約の内容で成立するものとする。')
