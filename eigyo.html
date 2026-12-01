@@ -344,7 +344,7 @@ tr.row-over:hover,tr.row-soon:hover{background:#fde8e8;}
     <div>
       <h1 class="page-title">営業管理システム</h1>
       <div class="page-subtitle">登録支援機関登録簿ベースの新規開拓リスト</div>
-      <div class="ver">ver.20261201.03</div>
+      <div class="ver">ver.20261201.04</div>
     </div>
     <div class="toolbar" style="display:none;"></div>
   </div>
@@ -4799,7 +4799,12 @@ function _kcRenderForm(){
     + (_kc.tpl==='torihiki'
         ? '<label><input type="checkbox" '+(_kc.opt.refund?'checked':'')+' onchange="kcO(\'refund\',this.checked)"> 不許可のときは報酬を全額返金する（第4条2項）</label>'
         : '<label><input type="checkbox" '+(_kc.opt.viet?'checked':'')+' onchange="kcO(\'viet\',this.checked)"> 窓口での受取・駐日ベトナム大使館への推薦者表の手続きを業務に含める（報酬に含む）</label>')
-    + '</div>';
+    + '</div>'
+    /* ver.20261201.04: 特約・追記の欄（協議の条の前に「第○条（特約）」として入る。1行＝1項） */
+    + '<div style="margin:10px 0 4px;font-weight:700;font-size:13px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">特約・追記<span style="font-weight:400;font-size:11px;color:#718096;">（入れると「第○条（特約）」として'+(_kc.tpl==='torihiki'?'合意管轄':'協議及び管轄')+'の条の前に入ります。1行＝1項）</span>'
+    + (_kc.rows.some(function(r){ return String(r.visa||'').indexOf('技能実習')>=0; })?'<span style="flex:1"></span><button class="btn btn-sm" onclick="kcExtraGj()" title="組合・企業が納税関係書類を集めるときの値引きの文を入れます">＋ 技能実習の納税書類の特約</button>':'')
+    + '</div>'
+    + '<textarea id="kcExtra" rows="3" style="width:100%;box-sizing:border-box;padding:6px;border:1px solid var(--line);border-radius:6px;font-size:12.5px;line-height:1.6;" placeholder="例：技能実習の変更・更新で、甲が納税関係書類を集める場合の報酬は…" oninput="kcF(\'extra\',this.value)">'+esc(_kc.f.extra||'')+'</textarea>';
   el('kcForm').innerHTML=h;
   _kcPreview();
 }
@@ -4810,6 +4815,23 @@ var _kcT=null;
 function _kcSoon(){ clearTimeout(_kcT); _kcT=setTimeout(_kcPreview,250); }
 function kcF(k,v){ if(_kc.html!=null){ _kc.html=null; showMsg('kcMsg','入力を変えたので、文面を作り直しました（直した文面は消えました）','err'); } _kc.f[k]=v; _kcSoon(); }
 function kcR(i,k,v){ if(_kc.html!=null){ _kc.html=null; showMsg('kcMsg','入力を変えたので、文面を作り直しました（直した文面は消えました）','err'); } if(k==='price'){ v=String(v).replace(/[,，円\s]/g,'').replace(/[０-９]/g,function(c){ return String.fromCharCode(c.charCodeAt(0)-65248); }); v=v===''?null:(isNaN(+v)?null:+v); } _kc.rows[i][k]=v; _kcSoon(); }
+/* ver.20261201.04: 特約の文面（1行＝1項。2行以上なら「１　」「２　」を付ける） */
+function _kcExtraParas(){
+  var ls=String(_kc.f.extra||'').split(/\r?\n/).map(function(s){ return s.trim(); }).filter(Boolean);
+  if(ls.length<2) return ls;
+  var z='０１２３４５６７８９';
+  return ls.map(function(s,i){ if(/^[0-9０-９（(]/.test(s)) return s; var n=String(i+1).split('').map(function(c){ return z[+c]; }).join(''); return n+'　'+s; });
+}
+function kcExtraGj(){
+  var a=_kc.tax==='in'?'11,000円（税込）':'10,000円（税抜）';
+  var t=_kc.tpl==='torihiki'
+    ? '技能実習の在留資格変更許可申請及び在留期間更新許可申請について、甲が申請に必要な納税関係書類（課税証明書・納税証明書等）の全部を取得し、乙の指定する期日までに乙に提出した場合の報酬は、第４条の定めにかかわらず、着手時　金'+a+'とする。この場合の証明書の交付手数料は甲又は申請人の負担とし、提出された書類に不足があり乙がこれを取得したときは、第４条に定める報酬を適用する。'
+    : '技能実習の在留資格変更許可申請及び在留期間更新許可申請について、甲が申請に必要な納税関係書類（課税証明書・納税証明書等）の全部を取得し、乙の指定する期日までに乙に提出した場合の報酬は、別紙の定めにかかわらず、申請人１名につき金'+a+'とする。この場合の証明書の交付手数料は甲又は申請人の負担とし、提出された書類に不足があり乙がこれを取得したときは、別紙に定める報酬を適用する。';
+  var cur=String(_kc.f.extra||'').trim();
+  if(cur.indexOf('納税関係書類')>=0){ showMsg('kcMsg','納税書類の特約はもう入っています','err'); return; }
+  kcF('extra', cur?cur+'\n'+t:t);
+  var ta=el('kcExtra'); if(ta) ta.value=_kc.f.extra;
+}
 function kcAddRow(){ if(!_kcEditedOk()) return; _kc.rows.push({visa:'',app:'',price:null,note:''}); _kcRenderForm(); }
 function kcDelRow(i){ if(!_kcEditedOk()) return; _kc.rows.splice(i,1); _kcRenderForm(); }
 function _kcPreview(){
@@ -4853,8 +4875,9 @@ function _kcDocHtml(){
       + ['差押、仮差押、仮処分、強制執行、競売等の申立を受け、又は滞納処分、保全差押を受け、若しくはこれらの申立、処分を受けるおそれのある事由が生じたとき。','支払停止若しくは支払不能に陥ったとき、又は手形交換所から不渡り処分若しくは取引停止手形処分を受けたとき。','破産、再生手続開始、更生手続開始、私的整理手続開始、特別清算の申し立てがあったとき。','営業の停止又は解散。','反社会勢力とのかかわりがある、又はそのおそれがあると認められる相当の事由があるとき。'].map(function(t,i){ return p('（'+(i+1)+'）'+t,'ind'); }).join('')
       + h('第８条（損害賠償）')+p('甲又は乙は、相手方が本契約又は個別契約の各条項に違反した場合、若しくは第６条に基づき本契約を解約した場合、これによって被った損害の賠償を相手方に請求できる。')
       + h('第９条（契約期間）')+p('本契約の有効期間は、契約締結日より1年間とし、期間満了２ヶ月前までに甲又は乙から相手方に対し本契約改廃の意思表示がなされないときは、本契約は同内容にて自動的に１年間更新されるものとし、以後も同様とする。')
-      + h('第10条（合意管轄）')+p('本契約及びこれに関連する一切の紛争を裁判によって解決する場合、東京地方裁判所を第一審の専属的合意管轄裁判所とする。')
-      + h('第11条（協議）')+p('本契約に定めのない事項については、甲乙協議の上、解決をする。')
+      + (_kcExtraParas().length?h('第10条（特約）')+_kcExtraParas().map(function(t){ return p(t); }).join(''):'')
+      + h('第'+(_kcExtraParas().length?11:10)+'条（合意管轄）')+p('本契約及びこれに関連する一切の紛争を裁判によって解決する場合、東京地方裁判所を第一審の専属的合意管轄裁判所とする。')
+      + h('第'+(_kcExtraParas().length?12:11)+'条（協議）')+p('本契約に定めのない事項については、甲乙協議の上、解決をする。')
       + p('本契約の成立を証するため本書２通を作成し、当事者が記名押印の上、甲乙各１通を保有する。')
       + sign;
   }
@@ -4884,7 +4907,8 @@ function _kcDocHtml(){
     + p('３　前二項により乙が本契約を解除した場合、支払済みの報酬は返還しない。これにより生じた結果について、乙は一切の責任を負わない。')
     + h('第11条（反社会的勢力の排除）')+p('甲及び乙は、自己が暴力団その他の反社会的勢力に該当しないこと及び将来にわたり関与しないことを表明し、保証する。相手方がこれに違反したときは、催告なく本契約を解除することができる。')
     + h('第12条（有効期間）')+p('１　本契約の有効期間は、締結日から１年間とする。期間満了の１か月前までに甲乙いずれからも書面による申出がないときは、同一条件でさらに１年間更新するものとし、以後も同様とする。')+p('２　本契約が終了した時点で手続き中の申請については、その申請が完了するまで本契約を適用する。')
-    + h('第13条（協議及び管轄）')+p('１　本契約に定めのない事項又は解釈に疑義が生じた事項は、甲乙誠実に協議のうえ解決する。')+p('２　本契約に関する紛争については、東京地方裁判所を第一審の専属的合意管轄裁判所とする。')
+    + (_kcExtraParas().length?h('第13条（特約）')+_kcExtraParas().map(function(t){ return p(t); }).join(''):'')
+    + h('第'+(_kcExtraParas().length?14:13)+'条（協議及び管轄）')+p('１　本契約に定めのない事項又は解釈に疑義が生じた事項は、甲乙誠実に協議のうえ解決する。')+p('２　本契約に関する紛争については、東京地方裁判所を第一審の専属的合意管轄裁判所とする。')
     + p('本契約の成立を証するため、本書２通を作成し、甲乙記名押印のうえ各１通を保有する。')
     + sign
     + '<div class="pb"></div><h2>別紙</h2><h1 style="font-size:18px;">報酬一覧</h1>'+p('申請人１名・１申請あたりの金額（消費税'+(_kc.tax==='in'?'込み':'抜き')+'）')+tbl
