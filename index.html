@@ -7405,7 +7405,7 @@ try{
   window.addEventListener('unhandledrejection', function(ev){ __ofErr(ev && ev.reason, 'promise'); });
 }catch(_){}
 // ===== /エラー記録 =====
-var OFUSA_VERSION = 'ver.20261201.30';
+var OFUSA_VERSION = 'ver.20261201.31';
 var TOKUREI_CARD_DAYS = 21;   // ver.20261029.08: 期限の「⚖️ 特例期限」のカードと一覧に出す日数はここだけ（14日 → 21日）。起動直後にカードを描くので上に置く
 
 // ver.20260909.01: 「許可された在留期間」の選択肢（1ヶ月刻み・1ヶ月〜5年）＋その他。O-Link新規案件依頼の「現在の在留期間」と値の形式を統一し、intake流し込み値（例：1年6ヶ月）がそのまま一致・表示されるようにする
@@ -10716,6 +10716,7 @@ function _bnavSlotPick(){
   document.body.appendChild(ov);
 }
 var WHATS_NEW = [
+  { version:'ver.20261201.31', date:'2026-12-01', notify:true, part:false, items:['👥 <b>今日の10時ごろから、タスクを依頼しても対応者が自動で入らなかった</b>のを直しました。画面を開いた直後のタイミングで、<b>班編成が空の内容で上書きされていた</b>のが原因です。<br>・班編成を読み込む前は保存しない／期が入っているのに空で上書きしない、ようにしました。<br>・班編成は元に戻しました。対応者が空のまま依頼されたタスクは、画面を開き直すと班編成に合わせて自動で入ります。'] },
   { version:'ver.20261201.30', date:'2026-12-01', notify:true, part:false, items:['🏢 雇用条件セットを直しました。<br>①保存のあとに「🔗 同じ事業所がほかにもあります」が出たとき、［そろえる］［そろえない］のどちらを押しても<b>「データ読み込み中…」のまま画面が押せなくなっていた</b>のを直しました。そろえるかの質問が終わってから「保存しました（案件IDをコピー／案件にセット）」が出ます。<br>②<b>時給制で「月給換算額」が空のセット</b>（ヒアリング取込など）は、開いたときに<b>時給×年間の所定労働時間÷12</b>で入るようにしました。今までは月の総支給が手当だけになり、税・社保・手取りが低く（マイナス）出ていました。<br>・<b>月の所定労働時間を直したときは「時給×月の所定労働時間」</b>で計算し直します（年間と合っていないときは計算の箱に⚠が出ます）。手で入れた月給換算額は上書きしません。<br>・税・社保の自動計算の箱に、基本給に数えている月給換算額とその式、［月給換算額を直す］を出しました。'] },
   { version:'ver.20261201.29', date:'2026-12-01', notify:true, part:false, items:['📝 <b>1-6確認リンクで企業が書いたメモ（③ 備考）が残っている人は、サイン書類作成の依頼・電子署名URLを作る前に、メモを確認する画面</b>が出るようにしました。<br>・メモを読んで<b>「確かめました」にチェック</b>すると［確認OKにして進む］が押せます（その回答は確認OKになり、案件の履歴にメモが残ります）。<br>・書類を直すときは［Saysayで確認 ↗］からどうぞ。'] },
   { version:'ver.20261201.28', date:'2026-12-01', notify:true, part:false, items:['☎️ 登録支援機関の「別紙」の事業所タブに、<b>この事業所の対応時間・相談方法・緊急時対応</b>を足しました。「この事業所だけの値にする」で共通の値をコピーしてから直せます。空なら共通の値で1-17号を作ります（O-Link・ヒアリングと同じ内容）。'] },
@@ -70526,7 +70527,7 @@ function _onShiftRosterRealtime(v){
   if(m && m.style.display!=='none'){ window._shiftRosterPending=v; return; }   // 班編成を直している最中は入れ替えない（閉じたときに入れ替える）
   window._shiftRosterPending=null;
   _shiftSavedSig=_shiftSig(v);   // ver.20261117.20: いまDBに入っている中身
-  shiftRoster=v;
+  shiftRoster=v; _shiftRosterLoaded=true; _shiftDbTermsN=_shiftTermsN(v); try{ _shiftAfterLoaded(); }catch(e){window.__ofErr&&__ofErr(e)}   // ver.20261201.31
   if(_shiftAlignOnce()){   // 前の版の画面が古い区切りで書き戻した → そろえ直して保存（ほかの人が先に直していなければ）
     clearTimeout(_shiftFixTimer);
     _shiftFixTimer=setTimeout(function(){ _shiftFixTimer=null; if(shiftRoster.cycleAnchor===SHIFT_CYCLE_ANCHOR){ try{ persistShiftRoster(); }catch(e){window.__ofErr&&__ofErr(e)} } }, 800+Math.floor(Math.random()*4000));
@@ -70676,6 +70677,7 @@ function autoPickAssignee(caseId, taskIdx){
 function _autoAssignSweep(){
   try{
     if(!DB_READY || typeof _sb==='undefined' || !_sb) return;
+    if(!_shiftRosterLoaded){ window._autoAssignSweepPending=true; return; }   // ver.20261201.31: 班編成を読み込む前は何もしない（最後の保存で空の班編成を書いていた）。読み込んだらやり直す（_shiftAfterLoaded）
     if(typeof autoPickAssignee!=='function') return;
     if(typeof cData==='undefined' || !Array.isArray(cData) || !cData.length) return;
     var nTasks = (typeof TASK_NAMES!=='undefined' && TASK_NAMES.length) ? TASK_NAMES.length : 0;
@@ -70751,15 +70753,28 @@ function _confirmReassignApply(){
 //   （前は開くたびに保存日時だけ変えて書いていた。1日約580回のうち約570回が中身の変わらない保存だった）
 var _shiftSavedSig=null;
 function _shiftSig(r){ try{ var o=Object.assign({}, r||{}); delete o.updatedAt; return JSON.stringify(o); }catch(e){ return null; } }
+// ver.20261201.31: 班編成を、DBから読み込む前の空の中身で上書きしない（2026/12/01 10:04 に実際に空で上書きされ、
+//   それからタスクの対応者が自動で入らなくなった）。
+//   ・読み込み（設定の読み込み／リアルタイム）がすむまでは保存しない＝ _shiftRosterLoaded
+//   ・DBに期が入っているのに、期が0件の中身では保存しない＝ _shiftDbTermsN（期を全部消す操作は無い）
+var _shiftRosterLoaded=false, _shiftDbTermsN=0;
+function _shiftAfterLoaded(){   // 班編成を読み込んだあと：待たせていた自動の割り振りをやり直す
+  if(!window._autoAssignSweepPending) return; window._autoAssignSweepPending=false;
+  setTimeout(function(){ try{ if(typeof _autoAssignSweep==='function') _autoAssignSweep(); }catch(e){window.__ofErr&&__ofErr(e)} }, 1500);
+}
+function _shiftTermsN(r){ return (r && Array.isArray(r.terms)) ? r.terms.filter(function(t){ return t && t.start; }).length : 0; }
 function persistShiftRoster(){
   if(!DB_READY) return;
+  if(!_shiftRosterLoaded){ console.warn('[班編成] まだ読み込んでいないので保存しません'); return; }
+  if(_shiftDbTermsN>0 && !_shiftTermsN(shiftRoster)){ console.warn('[班編成] 期が0件の中身では上書きしません（DBには'+_shiftDbTermsN+'期あります）'); return; }
   var _sig=_shiftSig(shiftRoster);
   if(_sig && _sig===_shiftSavedSig) return;
   shiftRoster.updatedAt = new Date().toISOString();
   var _v=JSON.stringify(shiftRoster);   // ver.20261030.16: 正は shiftRoster2（前の版の画面向けに shiftRoster にも同じものを書く）
   _shiftSavedSig=_sig;
+  var _nT=_shiftTermsN(shiftRoster);
   _sb.from('settings').upsert([{key:SHIFT_ROSTER_KEY, value:_v},{key:SHIFT_ROSTER_KEY_OLD, value:_v}],{onConflict:'key'})
-    .then(function(r){ if(r.error){ console.error('shiftRoster save err', r.error); if(_shiftSavedSig===_sig) _shiftSavedSig=null; } });
+    .then(function(r){ if(r.error){ console.error('shiftRoster save err', r.error); if(_shiftSavedSig===_sig) _shiftSavedSig=null; } else { _shiftDbTermsN=_nT; } });
 }
 
 // ===== ver.20260810.01: 今週の班編成に合わせて担当を振り直す =====
@@ -162073,6 +162088,7 @@ function loadAllFromSupabase() {
   _sb.from('settings').select('*').in('key', _SETTINGS_KEYS).then(function(res) {
     if (!res.error && res.data) {
       var _srKeyUse = res.data.some(function(x){ return x && x.key===SHIFT_ROSTER_KEY && x.value; }) ? SHIFT_ROSTER_KEY : SHIFT_ROSTER_KEY_OLD;   // ver.20261030.16
+      if(!res.data.some(function(x){ return x && (x.key===SHIFT_ROSTER_KEY || x.key===SHIFT_ROSTER_KEY_OLD) && x.value; })){ _shiftRosterLoaded=true; try{ _shiftAfterLoaded(); }catch(_sl){window.__ofErr&&__ofErr(_sl)} }   // ver.20261201.31: DBにまだ班編成が無い（作ってよい）
       res.data.forEach(function(s) {
         try {
           if(s.key==='doc_check') { docCheck = JSON.parse(s.value); }
@@ -162326,7 +162342,7 @@ function loadAllFromSupabase() {
               var _sr=JSON.parse(s.value);
               if(_sr && typeof _sr==='object'){
                 if(_srKeyUse===SHIFT_ROSTER_KEY) _shiftSavedSig=_shiftSig(_sr);   // ver.20261117.20: いまDBに入っている中身（shiftRoster2 がまだ無いときは作るので覚えない）
-                shiftRoster=_sr;
+                shiftRoster=_sr; _shiftRosterLoaded=true; _shiftDbTermsN=_shiftTermsN(_sr); try{ _shiftAfterLoaded(); }catch(_sl){window.__ofErr&&__ofErr(_sl)}   // ver.20261201.31: 読み込んだ（これより前は保存しない）
                 var _srAl=false; try{ _srAl=_shiftAlignOnce(); }catch(_al){window.__ofErr&&__ofErr(_al)}   // ver.20261030.15: 2週間の区切りをそろえる（1回だけ）
                 var _srAdv=false; try{ _srAdv=_advanceShiftTermsToToday(); }catch(_adv){window.__ofErr&&__ofErr(_adv)}   // ver.20260810.01: 期限切れなら今週へ繰り上げ
                 if((_srAl || _srKeyUse!==SHIFT_ROSTER_KEY) && !_srAdv){ try{ persistShiftRoster(); }catch(_ps){window.__ofErr&&__ofErr(_ps)} }   // shiftRoster2 がまだ無ければ作る
