@@ -7438,7 +7438,7 @@ try{
   window.addEventListener('unhandledrejection', function(ev){ __ofErr(ev && ev.reason, 'promise'); });
 }catch(_){}
 // ===== /エラー記録 =====
-var OFUSA_VERSION = 'ver.20261202.15';
+var OFUSA_VERSION = 'ver.20261202.16';
 var TOKUREI_CARD_DAYS = 21;   // ver.20261029.08: 期限の「⚖️ 特例期限」のカードと一覧に出す日数はここだけ（14日 → 21日）。起動直後にカードを描くので上に置く
 
 // ver.20260909.01: 「許可された在留期間」の選択肢（1ヶ月刻み・1ヶ月〜5年）＋その他。O-Link新規案件依頼の「現在の在留期間」と値の形式を統一し、intake流し込み値（例：1年6ヶ月）がそのまま一致・表示されるようにする
@@ -10749,6 +10749,7 @@ function _bnavSlotPick(){
   document.body.appendChild(ov);
 }
 var WHATS_NEW = [
+  { version:'ver.20261202.16', date:'2026-12-02', notify:true, part:false, items:['📝 <b>ヒアリングフォーム回答の確認で、情報がそろっている回答も見られる</b>ようにしました。上の<b>［そろっている回答も表示］</b>にチェックを入れると、足りない回答の下に<b>「✅ 情報がそろっている回答」</b>が並びます（人材・企業どちらも。直近7日ぶん）。チェックはこの端末で覚えます。上の件数・お知らせの数は今までどおり<b>足りない回答だけ</b>です。'] },
   { version:'ver.20261202.15', date:'2026-12-02', notify:true, part:false, items:['📜 登録支援機関の<b>「変更履歴」タブ</b>を見やすくしました。<br>・変わった項目を<b>案シスの言葉</b>で出します（「extra」ではなく「営業時間」「通訳者」「相談方法」など、中のどの項目が変わったかまで）<br>・支援者数などは<b>「201 → 486」のように変更前→変更後</b>も出します<br>・上に<b>「👥 支援者数の最終更新」</b>（いつ・だれが・いくつに）を出します<br>・これまで「DB直接」と出ていた更新は、登録支援機関マイページから更新されたときは<b>その機関の名前</b>、それ以外は「ログイン外の更新（O-Link・フォーム・自動処理など）」と出します']},
   { version:'ver.20261202.14', date:'2026-12-02', notify:false, part:false, items:['↩ 国交省書類の「年間カレンダー」の書き方を、元の「変形労働時間制に関する協定届出書・労使協定書・年間カレンダー」に戻しました。']},
   { version:'ver.20261202.13', date:'2026-12-02', notify:true, part:false, items:['💬 <b>ステータスを「申請済(番号待)」にしたときの申請完了の画面で、KMTの案件はKMTチャットでも送れる</b>ようにしました。公式アカウントが紐づいていないKMTの人は、申請完了の画面と一緒に<b>KMT送信の画面</b>（送り先のチャットと文面を確かめて送る画面）が出ます。閉じたあとも、送信テキストの下の<b>［💬 KMTチャットで送信］</b>から開けます。'] },
@@ -164318,7 +164319,7 @@ function _updateUnifiedNotifyBanner(){
       _mybBadge(document.getElementById('uploadNotifyBannerCount'), Object.keys(_upP).length, null, 'upP');
       _mybBadge(document.getElementById('uploadCoNotifyBannerCount'), Object.keys(_upC).length, null, 'upC');
       var _hp=0, _hcm=0, _meRaw=_mybName();
-      if(window._hfcState) window._hfcState.rows.forEach(function(r){ if(r.st) return; var mine=_hfcStaffsOf(r).some(function(x){ return String(x).replace(/[\s\u3000]+/g,'')===_meRaw; }); if(!mine) return; if(r.kind==='person') _hp++; else _hcm++; });
+      if(window._hfcState) window._hfcState.rows.forEach(function(r){ if(r.st || r.full) return; var mine=_hfcStaffsOf(r).some(function(x){ return String(x).replace(/[\s\u3000]+/g,'')===_meRaw; }); if(!mine) return; if(r.kind==='person') _hp++; else _hcm++; });
       _mybBadge(document.getElementById('hfcPersonCount'), _hp, null, 'hfcP');
       _mybBadge(document.getElementById('hfcCoCount'), _hcm, null, 'hfcC');
       var _sgN=0, _sbc=window._signedUnconfByCase||{}; Object.keys(_sbc).forEach(function(cid){ if(_mybIsMyCaseId(cid)) _sgN+=_sbc[cid]; });
@@ -164498,7 +164499,7 @@ function _hfcLoad(cb){
 }
 // 読み込んだ回答から一覧を組み立てる（情報が足りない回答だけを出す。そろっている回答は出さない）
 function _hfcBuild(){
-    var seen={}, rows=[];
+    var seen={}, rows=[], full=[];
     (window._hfcRaw||[]).forEach(function(x){
       if(!x.case_id) return;
       var isCo=String(x.case_id).indexOf('co_')===0;
@@ -164507,7 +164508,9 @@ function _hfcBuild(){
       var key=x.case_id+'|'+x.form_type; if(seen[key]) return; seen[key]=1;   // 案件×フォーム種別で最新だけ
       var r=null; try{ r=_hfcEval(x); }catch(e){ console.warn('[hfc] eval', e); }
       if(r && (r.askMiss.length || r.thin)) rows.push(r);   // ver.20261006.25: そろっている回答は出さない
+      else if(r){ r.full=true; full.push(r); }   // ver.20261202.16: そろっている回答も持っておく（［そろっている回答も表示］のときだけ出す。数には入れない）
     });
+    rows=rows.concat(full);
     window._hfcState={rows:rows, at:(window._hfcState&&window._hfcState.at&&window._hfcState.raw===window._hfcRaw)?window._hfcState.at:Date.now(), raw:window._hfcRaw};
     _hfcRefreshStatus();
 }
@@ -164516,7 +164519,7 @@ function _hfcRefreshStatus(){
   var s=window._hfcState; if(!s) return;
   s.rows.forEach(function(r){ var m=_hfcMark(r); r.st=''; r.stAt=''; if(m && m.sub && Date.parse(m.sub)>=Date.parse(r.sub)){ r.st=m.st||'ok'; r.stAt=m.at||''; } });
   var pn=0, cn=0, pb=0, cb2=0;
-  s.rows.forEach(function(r){ if(r.st) return; var bad=r.askMiss.length||r.thin; if(r.kind==='person'){ pn++; if(bad) pb++; } else { cn++; if(bad) cb2++; } });
+  s.rows.forEach(function(r){ if(r.st || r.full) return; var bad=r.askMiss.length||r.thin; if(r.kind==='person'){ pn++; if(bad) pb++; } else { cn++; if(bad) cb2++; } });
   var set=function(id, n, bad){ var el=document.getElementById(id); if(!el) return; el.textContent=n; el.style.background=bad?'#dc2626':'#7c3aed'; el.title=bad?('情報が足りない回答 '+bad+'件'):''; };
   set('hfcPersonCount', pn, pb); set('hfcCoCount', cn, cb2);
   var sp=document.getElementById('hfcPersonBad'), sc=document.getElementById('hfcCoBad');
@@ -164526,7 +164529,10 @@ function _hfcRefreshStatus(){
 }
 var _hfcTimer=null;
 function _hfcSchedule(){ if(_hfcTimer) clearTimeout(_hfcTimer); _hfcTimer=setTimeout(function(){ _hfcTimer=null; _hfcLoad(); }, 8000); }
-function _hfcCounts(){ var s=window._hfcState, p=0, c=0; if(s) s.rows.forEach(function(r){ if(r.st) return; if(r.kind==='person') p++; else c++; }); return {p:p, c:c}; }
+// ver.20261202.16: ［そろっている回答も表示］（この端末・この人で覚える）
+function _hfcShowFullOn(){ try{ return localStorage.getItem('ofusa_hfcShowFull_'+(typeof currentUser!=='undefined'?currentUser:''))==='1'; }catch(e){ return false; } }
+function _hfcSetShowFull(on){ try{ localStorage.setItem('ofusa_hfcShowFull_'+(typeof currentUser!=='undefined'?currentUser:''), on?'1':'0'); }catch(e){window.__ofErr&&__ofErr(e)} _hfcRender(true); }
+function _hfcCounts(){ var s=window._hfcState, p=0, c=0; if(s) s.rows.forEach(function(r){ if(r.st || r.full) return; if(r.kind==='person') p++; else c++; }); return {p:p, c:c}; }
 function showHearingCheckModal(kind){
   var go=function(){ window._hfcKind=kind; _hfcRender(false); };
   if(!window._hfcState || Date.now()-window._hfcState.at>60000) _hfcLoad(go); else { _hfcBuild(); go(); }
@@ -164535,12 +164541,17 @@ function _hfcRender(keep){
   var s=window._hfcState||{rows:[]}, kind=window._hfcKind||'person';
   var old=document.getElementById('_hfcModal'), st=0; if(old){ var b0=old.querySelector('._hfcBody'); if(b0) st=b0.scrollTop; old.remove(); }
   var rows=s.rows.filter(function(r){ return r.kind===kind; });
+  // ver.20261202.16: そろっている回答は別に分ける（担当の絞り込み・件数には入れない。［そろっている回答も表示］のときだけ下に出す）
+  var fullRows=rows.filter(function(r){ return r.full; }); rows=rows.filter(function(r){ return !r.full; });
   // ver.20261014.16: 担当で絞る（要追完/指摘と同じ、名前＋件数の丸いボタン。もう一度押すと全担当に戻る）
   var _sf=window._hfcStaff||'', _sc={}, _sNone=0;
   rows.forEach(function(r){ if(r.st) return; var ss=_hfcStaffsOf(r); if(!ss.length){ _sNone++; return; } ss.forEach(function(x){ _sc[x]=(_sc[x]||0)+1; }); });
   if(_sf && _sf!=='__none' && !_sc[_sf] && !rows.some(function(r){ return _hfcStaffsOf(r).indexOf(_sf)>=0; })) { _sf=''; window._hfcStaff=''; }
   if(_sf) rows=rows.filter(function(r){ var ss=_hfcStaffsOf(r); return _sf==='__none' ? !ss.length : ss.indexOf(_sf)>=0; });
   var open=rows.filter(function(r){ return !r.st; }), done=rows.filter(function(r){ return r.st; });
+  if(_sf) fullRows=fullRows.filter(function(r){ var ss=_hfcStaffsOf(r); return _sf==='__none' ? !ss.length : ss.indexOf(_sf)>=0; });
+  fullRows.sort(function(a,b){ return a.sub<b.sub?1:-1; });
+  var _showFull=_hfcShowFullOn();
   open.sort(function(a,b){ var ba=(a.askMiss.length||a.thin)?0:1, bb=(b.askMiss.length||b.thin)?0:1; if(ba!==bb) return ba-bb; return a.sub<b.sub?1:-1; });
   var e=function(v){ return (typeof esc==='function')?esc(String(v==null?'':v)):String(v==null?'':v); };
   var fmt=function(t){ var d=new Date(t); if(isNaN(d)) return ''; return (d.getMonth()+1)+'/'+d.getDate()+' '+('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2); };
@@ -164570,7 +164581,7 @@ function _hfcRender(keep){
     h+='<button onclick="_hfcView('+i+')" style="font-size:11px;padding:4px 10px;background:white;color:#334155;border:1px solid #cbd5e1;border-radius:6px;cursor:pointer;">📄 回答を見る</button>';
     if(!r.st){
       h+='<button onclick="_hfcOk('+i+')" style="font-size:11px;padding:4px 12px;background:#16a34a;color:white;border:none;border-radius:6px;cursor:pointer;font-weight:700;">✅ 確認済み</button>';
-      h+='<button onclick="_hfcCompose('+i+')" style="font-size:11px;padding:4px 12px;background:'+(bad?'#dc2626':'white')+';color:'+(bad?'white':'#dc2626')+';border:1px solid #dc2626;border-radius:6px;cursor:pointer;font-weight:700;">📨 不足情報の依頼文作成</button>';
+      if(!r.full) h+='<button onclick="_hfcCompose('+i+')" style="font-size:11px;padding:4px 12px;background:'+(bad?'#dc2626':'white')+';color:'+(bad?'white':'#dc2626')+';border:1px solid #dc2626;border-radius:6px;cursor:pointer;font-weight:700;">📨 不足情報の依頼文作成</button>';
     } else {
       h+='<button onclick="_hfcUndo('+i+')" style="font-size:11px;padding:4px 10px;background:white;color:#64748b;border:1px solid #cbd5e1;border-radius:6px;cursor:pointer;">↩ 未確認に戻す</button>';
     }
@@ -164585,16 +164596,23 @@ function _hfcRender(keep){
   h+='<div style="display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid #e5e7eb;background:#f5f3ff;">';
   h+='<div style="font-size:14px;font-weight:800;color:#5b21b6;">📝 ヒアリングフォーム回答の確認</div>';
   h+='<div style="display:flex;gap:4px;margin-left:10px;">';
-  ['person','co'].forEach(function(k){ var on=k===kind, n=s.rows.filter(function(r){ return r.kind===k && !r.st; }).length; h+='<button onclick="window._hfcKind=\''+k+'\';_hfcRender()" style="font-size:11px;padding:4px 10px;border-radius:6px;cursor:pointer;font-weight:700;border:1px solid #c4b5fd;background:'+(on?'#7c3aed':'white')+';color:'+(on?'white':'#6d28d9')+';">'+(k==='person'?'👤 人材':'🏢 企業')+' '+n+'</button>'; });
+  ['person','co'].forEach(function(k){ var on=k===kind, n=s.rows.filter(function(r){ return r.kind===k && !r.st && !r.full; }).length; h+='<button onclick="window._hfcKind=\''+k+'\';_hfcRender()" style="font-size:11px;padding:4px 10px;border-radius:6px;cursor:pointer;font-weight:700;border:1px solid #c4b5fd;background:'+(on?'#7c3aed':'white')+';color:'+(on?'white':'#6d28d9')+';">'+(k==='person'?'👤 人材':'🏢 企業')+' '+n+'</button>'; });
   h+='</div>';
   h+='<button onclick="document.getElementById(\'_hfcModal\').remove()" style="margin-left:auto;font-size:18px;color:#9ca3af;background:none;border:none;cursor:pointer;">✕</button></div>';
-  h+='<div style="padding:8px 16px;font-size:11px;color:#64748b;border-bottom:1px solid #f1f5f9;">直近'+HFC_DAYS+'日に送信された回答のうち、<b>書類を作るための情報が足りない回答だけ</b>を出しています（案シスに入っている情報も合わせて判定。そろっている回答は出しません）。</div>';
+  h+='<div style="padding:8px 16px;font-size:11px;color:#64748b;border-bottom:1px solid #f1f5f9;display:flex;align-items:center;gap:10px;flex-wrap:wrap;"><span style="flex:1;min-width:260px;">直近'+HFC_DAYS+'日に送信された回答のうち、<b>書類を作るための情報が足りない回答</b>を出しています（案シスに入っている情報も合わせて判定）。</span>'
+    +'<label style="display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:700;color:#15803d;background:#f0fdf4;border:1px solid #86efac;border-radius:999px;padding:3px 10px;cursor:pointer;white-space:nowrap;"><input type="checkbox" '+(_showFull?'checked':'')+' onchange="_hfcSetShowFull(this.checked)" style="margin:0;">そろっている回答も表示（'+fullRows.length+'件）</label></div>';
   var _sAll={}; Object.keys(_sc).forEach(function(k){ _sAll[k]=_sc[k]; }); if(_sNone) _sAll.__none=_sNone;
   var _pr=_staffPillRow(_sAll, _sf, '_hfcStaffPill');
   if(_pr) h+='<div style="padding:7px 16px;border-bottom:1px solid #f1f5f9;">'+_pr+'</div>';
   h+='<div class="_hfcBody" style="padding:12px 16px;overflow:auto;flex:1;">';
   if(!open.length) h+='<div style="text-align:center;color:#94a3b8;font-size:12px;padding:18px 0;">'+(_sf?'この担当の、情報が足りない回答はありません':'情報が足りない回答はありません')+'</div>';
   open.forEach(function(r){ h+=card(r); });
+  // ver.20261202.16: そろっている回答（［そろっている回答も表示］のときだけ）
+  if(_showFull){
+    h+='<div style="margin:14px 0 8px;display:flex;align-items:center;gap:8px;"><span style="font-size:12px;font-weight:800;color:#15803d;">✅ 情報がそろっている回答（'+fullRows.length+'件）</span><span style="flex:1;height:1px;background:#bbf7d0;"></span></div>';
+    if(!fullRows.length) h+='<div style="text-align:center;color:#94a3b8;font-size:12px;padding:10px 0;">直近'+HFC_DAYS+'日に、情報がそろっている回答はありません</div>';
+    fullRows.forEach(function(r){ h+=card(r); });
+  }
   if(done.length){ h+='<details style="margin-top:10px;"><summary style="cursor:pointer;font-size:11px;color:#64748b;font-weight:700;">確認済み・依頼済み（'+done.length+'件）</summary><div style="margin-top:8px;">'; done.forEach(function(r){ h+=card(r); }); h+='</div></details>'; }
   h+='</div></div></div>';
   document.body.insertAdjacentHTML('beforeend', h);
