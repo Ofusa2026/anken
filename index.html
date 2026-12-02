@@ -7438,7 +7438,7 @@ try{
   window.addEventListener('unhandledrejection', function(ev){ __ofErr(ev && ev.reason, 'promise'); });
 }catch(_){}
 // ===== /エラー記録 =====
-var OFUSA_VERSION = 'ver.20261202.18';
+var OFUSA_VERSION = 'ver.20261202.19';
 var TOKUREI_CARD_DAYS = 21;   // ver.20261029.08: 期限の「⚖️ 特例期限」のカードと一覧に出す日数はここだけ（14日 → 21日）。起動直後にカードを描くので上に置く
 
 // ver.20260909.01: 「許可された在留期間」の選択肢（1ヶ月刻み・1ヶ月〜5年）＋その他。O-Link新規案件依頼の「現在の在留期間」と値の形式を統一し、intake流し込み値（例：1年6ヶ月）がそのまま一致・表示されるようにする
@@ -22922,20 +22922,57 @@ function _coBillingLoad(co){
   var norm=function(t){ return String(t||'').normalize('NFKC').replace(/[\s　]/g,'').replace(/\(株\)|㈱/g,'株式会社').replace(/\(有\)|㈲/g,'有限会社').toLowerCase(); };
   var key=norm(co.name); if(!key) return;
   var core=String(co.name||'').replace(/株式会社|有限会社|合同会社|（株）|\(株\)|㈱/g,'').trim();
-  _sb.from('intake_requests').select('agency_name,company,billing,received_at,status').not('billing','is',null).ilike('company','%'+(core||co.name)+'%').order('received_at',{ascending:false}).limit(100).then(function(r){
+  _sb.from('intake_requests').select('id,agency_name,company,billing,received_at,status').not('billing','is',null).ilike('company','%'+(core||co.name)+'%').order('received_at',{ascending:false}).limit(100).then(function(r){
     var el2=document.getElementById('coBill_'+co.id); if(!el2) return;
     var rows=((r&&r.data)||[]).filter(function(x){ return norm(x.company)===key && x.status!=='rejected'; });
     if(!rows.length){ el2.innerHTML=''; return; }
+    window._coBillRows=window._coBillRows||{}; rows.forEach(function(x){ window._coBillRows[x.id]=x; });   // ver.20261202.19
     var seen={}, lines=[];
     rows.forEach(function(x){ var a=x.agency_name||''; if(seen[a]) return; seen[a]=1; lines.push(x); });
     el2.innerHTML='<div style="border-top:1px dashed #e2e8f0;padding-top:8px;font-size:10.5px;color:#94a3b8;line-height:1.7;">'
       +'<span style="font-weight:700;">請求先（O-Linkの依頼から）</span>'
       +lines.map(function(x){
         var b=x.billing||{}, unk=(b.to==='unknown');
-        return '<div style="color:'+(unk?'#b45309':'#64748b')+';">・'+esc(x.agency_name||'')+'：'+esc(_coBillText(b))+' <span style="color:#cbd5e1;">'+esc(String(x.received_at||'').slice(0,10).replace(/-/g,'/'))+'</span></div>';
+        return '<div style="color:'+(unk?'#b45309':'#64748b')+';">・'+esc(x.agency_name||'')+'：'+esc(_coBillText(b))+(b.changed_by==='ofusa'?' ※大房で変更':'')+' <span style="color:#cbd5e1;">'+esc(String(x.received_at||'').slice(0,10).replace(/-/g,'/'))+'</span>'
+          +' <a href="javascript:void(0)" onclick="_coBillEdit(\''+co.id+'\',\''+x.id+'\')" style="font-size:10px;color:#94a3b8;text-decoration:underline dotted;">'+(unk?'結果を入れる':'変更')+'</a>'
+          +'<div id="coBillEd_'+x.id+'"></div></div>';
       }).join('')
       +'</div>';
   }).catch(function(e){ window.__ofErr&&__ofErr(e); });
+}
+
+// ver.20261202.19: 請求先を大房側で上書き（確認中の結果を入れる・変わったときに直す）。同じ依頼（同じ送信）の行はまとめて変える
+function _coBillEdit(coId, id){
+  var x=(window._coBillRows||{})[id]; var box=document.getElementById('coBillEd_'+id); if(!x || !box) return;
+  if(box.innerHTML){ box.innerHTML=''; return; }
+  var b=x.billing||{}, isCo=(b.to==='company'||b.to==='unknown');
+  var co=(typeof companies!=='undefined'?companies:[]).find(function(c){ return c.id===coId; })||{};
+  var inp='font-size:11px;padding:3px 6px;border:1px solid #cbd5e1;border-radius:4px;';
+  box.innerHTML='<div style="margin:4px 0 6px 12px;padding:6px 8px;border:1px solid #e2e8f0;border-radius:6px;background:#f8fafc;display:flex;flex-wrap:wrap;gap:6px;align-items:center;color:#334155;">'
+    +'<select id="cbe_to_'+id+'" style="'+inp+'" onchange="document.getElementById(\'cbe_co_'+id+'\').style.display=(this.value===\'company\')?\'inline-flex\':\'none\'">'
+    +'<option value="company"'+(isCo?' selected':'')+'>所属機関あて</option><option value="agency"'+(b.to==='agency'?' selected':'')+'>登録支援機関あて</option><option value="applicant"'+(b.to==='applicant'?' selected':'')+'>申請人（本人）あて</option></select>'
+    +'<span id="cbe_co_'+id+'" style="display:'+(isCo?'inline-flex':'none')+';gap:6px;flex-wrap:wrap;">'
+    +'<input id="cbe_name_'+id+'" placeholder="宛名" value="'+esc(b.name||co.name||x.company||'')+'" style="'+inp+'width:160px;">'
+    +'<input id="cbe_person_'+id+'" placeholder="部署・ご担当者" value="'+esc(b.person||'')+'" style="'+inp+'width:130px;">'
+    +'<input id="cbe_email_'+id+'" placeholder="送付先メール" value="'+esc(b.email||'')+'" style="'+inp+'width:180px;"></span>'
+    +'<button onclick="_coBillSave(\''+coId+'\',\''+id+'\')" style="font-size:11px;padding:3px 10px;background:#13234a;color:#fff;border:none;border-radius:4px;cursor:pointer;">上書き</button>'
+    +'<span id="cbe_msg_'+id+'" style="font-size:10.5px;"></span></div>';
+}
+function _coBillSave(coId, id){
+  var x=(window._coBillRows||{})[id]; if(!x || !window._sb) return;
+  var g=function(k){ var e=document.getElementById('cbe_'+k+'_'+id); return e?String(e.value||'').trim():''; };
+  var to=g('to'), msg=document.getElementById('cbe_msg_'+id);
+  var nb={to:to, changed_by:'ofusa', changed_at:new Date().toISOString()};
+  if(to==='company'){ nb.name=g('name'); nb.person=g('person'); nb.email=g('email');
+    if(!nb.name || !nb.email){ if(msg){ msg.textContent='宛名と送付先メールを入れてください'; msg.style.color='#dc2626'; } return; } }
+  if(to==='agency') nb.name=x.agency_name||'';
+  if(to==='applicant') nb.name='申請人（本人）';
+  if(msg){ msg.textContent='保存中…'; msg.style.color='#64748b'; }
+  // 同じ送信（同じ機関・同じ会社・同じ受信日時）の行をまとめて上書き
+  _sb.from('intake_requests').update({billing:nb}).eq('agency_name', x.agency_name).eq('company', x.company).eq('received_at', x.received_at).then(function(r){
+    if(r && r.error){ if(msg){ msg.textContent='保存できませんでした：'+(r.error.message||''); msg.style.color='#dc2626'; } return; }
+    var co=(typeof companies!=='undefined'?companies:[]).find(function(c){ return c.id===coId; }); if(co) _coBillingLoad(co);
+  }).catch(function(e){ if(msg){ msg.textContent='保存できませんでした'; msg.style.color='#dc2626'; } window.__ofErr&&__ofErr(e); });
 }
 
 function companyEmailsHtml(co){
