@@ -344,7 +344,7 @@ tr.row-over:hover,tr.row-soon:hover{background:#fde8e8;}
     <div>
       <h1 class="page-title">営業管理システム</h1>
       <div class="page-subtitle">登録支援機関登録簿ベースの新規開拓リスト</div>
-      <div class="ver">ver.20261201.09</div>
+      <div class="ver">ver.20261202.01</div>
     </div>
     <div class="toolbar" style="display:none;"></div>
   </div>
@@ -1850,10 +1850,6 @@ function renderDrawer(){
   +   '</div>'
   +   '<label>送信先メール</label><input type="text" id="eAptEmail" class="span2" placeholder="相手のメールアドレス" value="'+esc(x.apt_email||'')+'">'
   +   '<label>Meet URL</label><input type="text" id="eAptMeet" class="span2" placeholder="カレンダーのコピー内容を丸ごと貼ってOK（ビデオ通話リンクだけ自動抽出）" onblur="this.value=extractMeetUrl(this.value)" value="'+esc(x.apt_meet_url||'')+'">'
-  +   '<label>打ち合わせメモ</label><div class="span2" style="display:flex;gap:6px;">'
-  +     '<input type="text" id="eMinUrl" style="flex:1;" placeholder="Meetの自動生成メモ（Googleドキュメント）のURL" value="'+esc(x.minutes_url||'')+'">'
-  +     (x.minutes_url?'<button class="btn" onclick="var u=el(\'eMinUrl\').value.trim();if(u)window.open(u,\'_blank\')">🔗 開く</button>':'')
-  +   '</div>'
   +   '<div class="span2" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:2px;">'
   +     '<button class="btn" onclick="copyApptMsg()">📧 送信文をコピー</button>'
   +     (x.apt_meet_sent
@@ -2381,7 +2377,7 @@ function saveLead(silent){
     apt_at:            (el('eAptAt')&&el('eAptAt').value) ? new Date(el('eAptAt').value).toISOString() : null,
     apt_email:         (el('eAptEmail')&&el('eAptEmail').value.trim()) || null,
     apt_meet_url:      extractMeetUrl((el('eAptMeet')&&el('eAptMeet').value)||'') || null,
-    minutes_url:       (el('eMinUrl')&&el('eMinUrl').value.trim())||null,
+    // ver.20261202.01: 打ち合わせメモ（議事録URL）欄は削除（保存しないので既存データはそのまま残る）
     apt_reschedule:    !!(el('eAptResched')&&el('eAptResched').checked),
     apt_reschedule_at: (el('eAptResched')&&el('eAptResched').checked) ? ((curLead&&curLead.apt_reschedule_at)?curLead.apt_reschedule_at:new Date().toISOString()) : null,
     apt_auto_follow:   (el('eAptResched')&&el('eAptResched').checked) ? !!(curLead&&curLead.apt_auto_follow) : false,   // ver.20261106.03
@@ -4020,6 +4016,7 @@ function noteViewHtml(n){
     + (n.author?' ／ '+esc(n.author):'')
     + (n.status_to?' → <b>'+esc(n.status_to)+'</b>':'')
     + '</span><span style="white-space:nowrap;font-size:11px;">'
+    +   ((n.kind==='オンライン商談'||n.kind==='訪問')?'<span onclick="copyLineReport('+n.id+')" style="cursor:pointer;color:#06c755;margin-right:10px;font-weight:700;">📱LINE報告</span>':'')
     +   '<span onclick="editNote('+n.id+')" style="cursor:pointer;color:#2b6cb0;margin-right:10px;">✏️編集</span>'
     +   '<span onclick="deleteNote('+n.id+')" style="cursor:pointer;color:#c53030;">×削除</span></span>'
     + '</div><div class="body">'+esc(n.body)+'</div>';
@@ -4035,6 +4032,26 @@ function editNote(id){
     + '</div><div style="margin-top:6px;text-align:right;display:flex;gap:6px;justify-content:flex-end;">'
     + '<button class="btn btn-sm" onclick="cancelNoteEdit('+id+')">キャンセル</button>'
     + '<button class="btn btn-sm btn-primary" onclick="saveNoteEdit('+id+')">保存</button></div>';
+}
+/* ver.20261202.01: 商談後の社内報告（LINE用）。対応履歴の商談メモ＋会社情報から文面を作ってコピー */
+function copyLineReport(id){
+  var n=_notesById[id], x=curLead; if(!n||!x) return;
+  var nm=function(v){ return String(v||'').split(/[、,]/).map(function(t){return t.trim().split(/[\s　]+/)[0];}).filter(Boolean).join('・'); };
+  var who=nm(n.author||x.staff);
+  var kind=n.kind==='訪問'?'訪問':'オンライン';
+  var when=(x.apt_at && String(x.apt_at).slice(0,10)===n.note_date) ? fmtMD(x.apt_at,true) : fmtMD(n.note_date);
+  var L=[];
+  L.push('🤝【商談報告・'+kind+'】'+when);
+  L.push((x.name||x.reg_no)+(who?'（'+who+'）':''));
+  var sen=[x.apt_person, x.apt_role?'（'+x.apt_role+'）':''].join('');
+  if(sen) L.push('先方：'+sen);
+  var sup=[]; if(x.supporter_count) sup.push('支援者数 '+x.supporter_count+'名'); if(x.pref) sup.push(x.pref);
+  if(sup.length) L.push(sup.join('／'));
+  var st=[]; if(x.status) st.push('ステータス：'+stLabel(x.status)); if(x.close_prob!=null&&x.close_prob!=='') st.push('確度 '+x.close_prob+'%');
+  if(x.hr_start_date){ var m=String(x.hr_start_date).match(/^(\d{4})-(\d{1,2})/); st.push('開始見込み '+(m?(+m[1]!==new Date().getFullYear()?m[1]+'年':'')+(+m[2])+'月〜':x.hr_start_date)); }
+  if(st.length) L.push(st.join('　'));
+  L.push(''); L.push(String(n.body||'').trim());
+  _copyTo(L.join('\n'),'LINE報告文をコピーしました。LINEグループに貼り付けてください');
 }
 function cancelNoteEdit(id){ var n=_notesById[id], box=el('note_'+id); if(n&&box) box.innerHTML=noteViewHtml(n); }
 function saveNoteEdit(id){
