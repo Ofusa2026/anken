@@ -4155,6 +4155,15 @@ details[open] > ._upDocSummary::before { content: '▼ '; }
         <select onchange="window._rvSOrgFilter=this.value;renderReview()" id="reviewSOrgSel" style="font-size:11px;padding:3px 8px;border:1px solid var(--gray-200);border-radius:6px;background:#f0fdf4;color:#16a34a;font-weight:700;max-width:140px;">
           <option value="all">全登録支援機関</option>
         </select>
+        <!-- ver.20261202.07: 並び順（どのタブにも効く） -->
+        <select onchange="_rvSetSort(this.value)" id="reviewSortSel" title="確認事項の一覧の並び順（タスク一覧・アップロード書類・フォーム回答・自分宛など、どのタブにも効きます）" style="font-size:11px;padding:3px 8px;border:1px solid var(--gray-200);border-radius:6px;background:#f8fafc;color:#334155;font-weight:700;">
+          <option value="def">↕ いつもの順</option>
+          <option value="new">↕ 新しい順</option>
+          <option value="old">↕ 古い順</option>
+          <option value="deadline">↕ 期限が近い順</option>
+          <option value="staff">↕ 担当者順</option>
+          <option value="company">↕ 会社名順</option>
+        </select>
       </div>
     </div>
     <!-- タブ行（ver.20260812.05: 対応要 / 見るだけ でグルーピング） -->
@@ -7429,7 +7438,7 @@ try{
   window.addEventListener('unhandledrejection', function(ev){ __ofErr(ev && ev.reason, 'promise'); });
 }catch(_){}
 // ===== /エラー記録 =====
-var OFUSA_VERSION = 'ver.20261202.06';
+var OFUSA_VERSION = 'ver.20261202.07';
 var TOKUREI_CARD_DAYS = 21;   // ver.20261029.08: 期限の「⚖️ 特例期限」のカードと一覧に出す日数はここだけ（14日 → 21日）。起動直後にカードを描くので上に置く
 
 // ver.20260909.01: 「許可された在留期間」の選択肢（1ヶ月刻み・1ヶ月〜5年）＋その他。O-Link新規案件依頼の「現在の在留期間」と値の形式を統一し、intake流し込み値（例：1年6ヶ月）がそのまま一致・表示されるようにする
@@ -10740,6 +10749,7 @@ function _bnavSlotPick(){
   document.body.appendChild(ov);
 }
 var WHATS_NEW = [
+  { version:'ver.20261202.07', date:'2026-12-02', notify:true, part:true, items:['↕ <b>確認事項の一覧を並び替えられるようにしました</b>。上の絞り込みの右の「↕ 並び順」で、<b>新しい順／古い順／期限が近い順／担当者順／会社名順</b>を選べます（「いつもの順」で元に戻ります）。自分宛・全件・回答済・タスク一覧・アップロード書類・フォーム回答など、どのタブにも効きます。選んだ順はこのパソコンに覚えます。','📅 新しい順・古い順は、タスクは確認依頼になった日時、アップロード書類は届いた日時、フォーム回答は送信日時で並べます。期限は、タスクはタスクの期日（無ければ申請期限）、ほかは案件の申請期限です。日付や名前が空のものはいちばん下に出ます。'] },
   { version:'ver.20261202.06', date:'2026-12-02', notify:false, part:true, items:['🏷 協力確認書の<b>確認日（HPで確認）の横に「どこから入ったか」</b>の印を出しました：<b>企業回答</b>（緑＝企業がリンクで回答）／<b>提出日から</b>（灰）／<b>大房入力</b>（青＝案シスで入力）。マウスを乗せると入った日時が出ます。事業所の一覧と、協力確認書タブの市区町村の確認日に出ます。'] },
   { version:'ver.20261202.05', date:'2026-12-02', notify:false, part:false, items:['📄 <b>書類の取り寄せ案内の「労働保険料等納入証明書」を1部に</b>しました（これまで2部と出ていました）。郵送・窓口のどちらの案内も1部です。'] },
   { version:'ver.20261202.04', date:'2026-12-02', notify:true, part:false, items:['🔗 <b>入管記録の「審査完了〜支払」で、支払依頼で送ったリンクをその場で見られる</b>ようにしました。支払の列の［📤 依頼済］の右の<b>［🔗］</b>を押すと、① お支払いページ（決済リンク）と ② 支払完了の報告ページのリンクが出て、［コピー］［開く］ができます。','［🔗］の画面には「2. 支払依頼」「3. 支払待ち」「4. 支払完了」のそれぞれで送ったもの（送った日・催促の回数・報告・③の連絡）も出し、それぞれの文面をボタンで開けます。','［📤 依頼済］／［💴 支払依頼］を押したときの画面にも、同じ2つのリンクを出しました。'] },
@@ -68430,6 +68440,68 @@ function buildReviewFilterSelects() {
   if(typeof _updateKanriDocNumbersBadge === 'function') _updateKanriDocNumbersBadge();
 }
 
+// ===== ver.20261202.07: 確認事項の並び順（新しい順／古い順／期限が近い順／担当者順／会社名順） =====
+//   どのタブにも効く。選んだ順はこのパソコンに覚える。「いつもの順」は今までどおり（並べ替えない）
+var RV_SORT_LABEL = { def:'いつもの順', 'new':'新しい順', old:'古い順', deadline:'期限が近い順', staff:'担当者順', company:'会社名順' };
+function _rvSortMode(){
+  if(typeof window._rvSort==='undefined'){ var v='def'; try{ v=localStorage.getItem('ofusa_rvSort')||'def'; }catch(e){} window._rvSort = RV_SORT_LABEL[v] ? v : 'def'; }
+  return window._rvSort;
+}
+function _rvSetSort(v){
+  window._rvSort = RV_SORT_LABEL[v] ? v : 'def';
+  try{ localStorage.setItem('ofusa_rvSort', window._rvSort); }catch(e){}
+  window._rvLimit = 0;
+  // タスクの「確認依頼になった日時」を使うので、まだなら読み込む
+  if((window._rvSort==='new'||window._rvSort==='old') && !window._taskConfirmAtLoaded && typeof _loadTaskConfirmAt==='function'){
+    _loadTaskConfirmAt(function(){ try{ renderReview(); }catch(e){window.__ofErr&&__ofErr(e)} });
+  }
+  renderReview();
+}
+function _rvTime(v){   // 日時の文字列 → 数（読めなければ NaN）。通知の 'YYYY-MM-DD HH:MM' は UTC
+  if(!v) return NaN;
+  var s=String(v);
+  if(/^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(s)) s=s.replace(' ','T')+':00Z';
+  else s=s.replace(' ','T');
+  return Date.parse(s);
+}
+// arr を key(x) → { at, deadline, staff, company } で並べ替える（同じなら元の順のまま）。空の値はいつも最後
+function _rvSortApply(arr, key){
+  var m=_rvSortMode();
+  if(m==='def' || !arr || arr.length<2) return arr;
+  var ks=arr.map(function(x,i){ var k={}; try{ k=key(x)||{}; }catch(e){} return { x:x, i:i, k:k }; });
+  var str=function(v){ return String(v||'').trim(); };
+  ks.sort(function(a,b){
+    var r=0;
+    if(m==='new' || m==='old'){
+      var ta=_rvTime(a.k.at), tb=_rvTime(b.k.at), na=isNaN(ta), nb=isNaN(tb);
+      if(na!==nb) return na?1:-1;
+      if(!na) r = (m==='new') ? (tb-ta) : (ta-tb);
+    } else if(m==='deadline'){
+      var da=str(a.k.deadline).slice(0,10), db=str(b.k.deadline).slice(0,10);
+      if(!da!==!db) return da?-1:1;
+      if(da!==db) r = da<db?-1:1;
+    } else {
+      var sa=str(m==='staff'?a.k.staff:a.k.company), sb=str(m==='staff'?b.k.staff:b.k.company);
+      if(!sa!==!sb) return sa?-1:1;
+      if(sa!==sb) r = sa.localeCompare(sb,'ja');
+    }
+    return r || (a.i-b.i);
+  });
+  var out=ks.map(function(o){ return o.x; });
+  for(var i=0;i<out.length;i++) arr[i]=out[i];
+  return arr;
+}
+// 案件の「いちばん新しい確認依頼の日時」（タスクの confirm_at）
+function _rvCaseConfirmAt(cid){
+  var mp=window._taskConfirmAtMap||{}, best='';
+  for(var i=0;i<(TASK_NAMES||[]).length;i++){ var v=mp[cid+'_'+i]; if(v && v>best) best=v; }
+  return best;
+}
+function _rvCaseKey(c){
+  c=c||{};
+  return { deadline:c.applicationDeadline||'', staff:c.staff||'', company:c.company||c.org||'' };
+}
+
 function renderReview() {
   var el = document.getElementById('reviewContent');
   if (!el) return;
@@ -68498,6 +68570,16 @@ function renderReview() {
       return c && c.staff === reviewStaffFilter;
     });
   }
+  // ver.20261202.07: 並び順
+  try{ var _rsSel=document.getElementById('reviewSortSel'); if(_rsSel) _rsSel.value=_rvSortMode(); }catch(e){}
+  _rvSortApply(filtered, function(id){
+    var tn=taskNotifications[id], cid=tn?tn.caseId:id, n=caseNotes[cid]||{}, c=_caseIndex()[cid]||{};
+    var k=_rvCaseKey(c);
+    k.at = tn ? (tn.repliedAt||'') : (n.repliedAt||n._updatedAt||'');
+    if(tn){ var _tk2=id; if(taskDeadline[_tk2]) k.deadline=taskDeadline[_tk2]; k.staff=tn.from||k.staff; }
+    else k.staff = n.assignee||k.staff;
+    return k;
+  });
   // Update badge counts
   var mineCount = items.filter(function(id){
     var n=caseNotes[id]; if(n.replied) return false;
@@ -68591,6 +68673,11 @@ function renderReview() {
     var _cExist = _caseIndex()[tn.caseId];
     return !!_cExist;
   });
+  _rvSortApply(myTaskNotifKeys, function(tkey){   // ver.20261202.07
+    var tn=taskNotifications[tkey]||{}, k=_rvCaseKey(_caseIndex()[tn.caseId]);
+    k.at=((window._taskConfirmAtMap||{})[tkey])||tn.repliedAt||''; if(taskDeadline[tkey]) k.deadline=taskDeadline[tkey]; k.staff=tn.from||k.staff;
+    return k;
+  });
   if(reviewTab==='mine' && myTaskNotifKeys.length){
     h+='<div style="margin-bottom:14px;">';
     h+='<div style="font-size:12px;font-weight:800;color:#f59e0b;margin-bottom:8px;padding:6px 12px;background:#fffbeb;border-radius:8px;border:1px solid #fde68a;">📩 タスク確認依頼 ('+myTaskNotifKeys.length+'件)</div>';
@@ -68631,7 +68718,8 @@ function renderReview() {
   if(reviewTab==='mine' && myTaskConfirmCount){
     h+='<div style="margin-bottom:14px;">';
     h+='<div style="font-size:12px;font-weight:800;color:#f59e0b;margin-bottom:8px;padding:6px 12px;background:#fffbeb;border-radius:8px;border:1px solid #fde68a;">📩 タスク確認依頼 ('+myTaskConfirmCount+'件)</div>';
-    cData.forEach(function(c){
+    var _rvCs=cData.slice(); _rvSortApply(_rvCs, function(c){ var k=_rvCaseKey(c); k.at=_rvCaseConfirmAt(c.id); return k; });   // ver.20261202.07
+    _rvCs.forEach(function(c){
       if(c.status==='完了'||c.status==='審査完了')return;
       for(var i=0;i<TASK_NAMES.length;i++){
         if(HIDDEN_TASK_NAMES[TASK_NAMES[i]]) continue; // ver.20260811.06: 非表示タスクは確認一覧に出さない
@@ -68947,6 +69035,7 @@ function renderReviewUploadedTab(el){
       if((row.created_at||'') > byCase[row.case_id].latest) byCase[row.case_id].latest=row.created_at||'';
     });
     var caseIds=Object.keys(byCase).sort(function(a,b){ return (byCase[b].latest||'').localeCompare(byCase[a].latest||''); });
+    _rvSortApply(caseIds, function(cid){ var g=byCase[cid], k=_rvCaseKey(g.cas); k.at=g.latest||''; return k; });   // ver.20261202.07
     var ub=document.getElementById('reviewUploadedBadge'); if(ub){ ub.textContent=caseIds.length; ub.style.display=caseIds.length?'inline':'none'; }
     if(!caseIds.length){ el.innerHTML='<div style="text-align:center;padding:40px;color:var(--gray-400);font-size:13px;">自分の担当案件でアップロードされた書類はありません</div>'; return; }
     var h='<div style="font-size:11px;color:#64748b;margin-bottom:8px;">自分の担当案件で人材がアップロードした書類 <span id="_upDocCount">'+caseIds.length+'</span>件（✓ を押すと確認済みとしてリストから消えます）</div>';
@@ -69720,6 +69809,10 @@ function renderReviewFormRespTab(el) {
         var ad = a.r.created_at || a.r.submitted_at || '', bd = b.r.created_at || b.r.submitted_at || '';
         return bd.localeCompare(ad);
       });
+      _rvSortApply(items, function(o){   // ver.20261202.07
+        var inf=o.info||{};
+        return { at:o.r.submitted_at||o.r.created_at||'', staff:inf.staff||'', company:inf.company||inf.coName||'', deadline:((_caseIndex()[o.caseId]||{}).applicationDeadline)||'' };
+      });
       var _shownUnimported = items.filter(function(o){ return !o.r.imported_at && !_formTypeNoImport(o.r.form_type); }).length;
 
       // ジャンル切替ピル
@@ -70302,6 +70395,14 @@ function renderReviewTasksTab(el) {
     if(!a.deadline&&b.deadline) return 1;
     if(a.deadline&&b.deadline) return a.deadline<b.deadline?-1:a.deadline>b.deadline?1:0;
     return 0;
+  });
+  // ver.20261202.07: 上の「並び順」を選んでいるときはその順（同じものは上の順のまま）
+  _rvSortApply(allItems, function(x){
+    var k=_rvCaseKey(x.c);
+    k.at=((window._taskConfirmAtMap||{})[x.key])||'';
+    if(x.deadline) k.deadline=x.deadline;
+    k.staff=x.assign||k.staff;
+    return k;
   });
 
   var _rvTotal = allItems.length;
