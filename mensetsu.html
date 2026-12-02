@@ -1,0 +1,701 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>面接管理システム</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+// ===== ver.20261103: ログインしていないときはDBを読まない・書かない（裏口対策）=====
+//   案シスと同じログイン（同じサイトなので、案シスでログインしていればそのまま使えます）。
+//   ログインが切れていたら自動で更新し、だめなら「ログインしてください」の画面を出して、ログイン後に続きを送ります。
+(function(){
+  var W=[], busy=null;
+  function SB(){ return window.__ofusaSb; }
+  function tokOf(r){ return (r&&r.data&&r.data.session&&r.data.session.access_token)||''; }
+  function done(tok){ var w=W; W=[]; w.forEach(function(f){ try{ f(tok); }catch(e){} }); var ov=document.getElementById('_ofusaReloginOv'); if(ov) ov.remove(); }
+  function getToken(){
+    return new Promise(function(res){
+      W.push(res);
+      if(busy) return;
+      busy=(async function(){
+        var tok='';
+        try{ tok=tokOf(await SB().auth.getSession()); }catch(e){}
+        if(!tok){ try{ tok=tokOf(await SB().auth.refreshSession()); }catch(e){} }
+        busy=null;
+        if(tok){ done(tok); return; }
+        if(!ownLoginShown()) show();
+        poll();
+      })();
+    });
+  }
+  window.__ofusaToken=getToken;
+  // ページ自身のログイン画面が出ているときは、こちらの画面は出さない（そちらでログインすれば続きが流れる）
+  function ownLoginShown(){
+    var ids=['loginView','lgBox','loginOverlay','loginScreen'];
+    for(var i=0;i<ids.length;i++){ var el=document.getElementById(ids[i]); if(el){ try{ var cs=getComputedStyle(el); if(cs.display!=='none' && cs.visibility!=='hidden') return true; }catch(e){} } }
+    return false;
+  }
+  // 待っている間は2秒ごとにログインできたかを確認（ページ自身のログイン・別タブの案シスでのログインでも再開）
+  var pollT=null;
+  function poll(){
+    if(pollT) return;
+    pollT=setInterval(async function(){
+      if(!W.length){ clearInterval(pollT); pollT=null; return; }
+      var t=''; try{ t=tokOf(await SB().auth.getSession()); }catch(e){}
+      if(t){ clearInterval(pollT); pollT=null; done(t); }
+    }, 2000);
+  }
+  // ログインした人のトークンか（公開キー・古い匿名キー（JWT）そのものは「ログインなし」とみなす）
+  function userTok(h){
+    var a=String(h.get('Authorization')||'').replace(/^Bearer\s+/,''), k=String(h.get('apikey')||'');
+    if(!/^eyJ/.test(a) || a===k) return false;
+    try{ var p=JSON.parse(atob(a.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))); return p.role!=='anon'; }catch(e){ return true; }
+  }
+  window.__ofusaAuthFetch=function(input, init){
+    var url=(typeof input==='string')?input:((input&&input.url)||'');
+    if(!/\/(rest|storage)\/v1\//.test(url)) return fetch(input, init);
+    var h=new Headers((init&&init.headers)||{});
+    if(userTok(h)) return fetch(input, init);
+    return getToken().then(function(tok){ h.set('Authorization','Bearer '+tok); return fetch(input, Object.assign({}, init||{}, {headers:h})); });
+  };
+  function show(){
+    if(document.getElementById('_ofusaReloginOv')) return;
+    if(!document.body){ document.addEventListener('DOMContentLoaded', show); return; }
+    var em=''; try{ em=localStorage.getItem('ofusa_lastAuthEmail')||''; }catch(e){}
+    var ov=document.createElement('div'); ov.id='_ofusaReloginOv';
+    ov.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.6);z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:16px;font-family:sans-serif;';
+    ov.innerHTML='<div style="background:#fff;border-radius:14px;max-width:400px;width:100%;padding:22px 24px;box-shadow:0 20px 60px rgba(0,0,0,.35);">'
+      +'<div style="font-size:17px;font-weight:800;color:#1e3a5f;margin-bottom:6px;">🔑 ログインしてください</div>'
+      +'<div style="font-size:12.5px;color:#334155;line-height:1.7;margin-bottom:12px;">このページは社内用です。<b>案シスと同じメールアドレス・パスワード</b>でログインしてください。ログインすると、そのまま続きを読み込みます。</div>'
+      +'<input id="_ofusaRlEmail" type="email" autocomplete="username" placeholder="メールアドレス" value="'+String(em).replace(/"/g,'&quot;')+'" style="width:100%;box-sizing:border-box;padding:10px 12px;border:1.5px solid #cbd5e1;border-radius:8px;font-size:14px;margin-bottom:8px;">'
+      +'<input id="_ofusaRlPass" type="password" autocomplete="current-password" placeholder="パスワード" style="width:100%;box-sizing:border-box;padding:10px 12px;border:1.5px solid #cbd5e1;border-radius:8px;font-size:14px;" onkeydown="if(event.key===\'Enter\')__ofusaDoLogin()">'
+      +'<div id="_ofusaRlErr" style="display:none;color:#dc2626;font-size:12px;margin-top:8px;"></div>'
+      +'<button id="_ofusaRlBtn" onclick="__ofusaDoLogin()" style="margin-top:12px;width:100%;padding:11px;background:#1e3a5f;color:#fff;border:none;border-radius:8px;font-size:14px;font-weight:800;cursor:pointer;">ログイン</button></div>';
+    document.body.appendChild(ov);
+    setTimeout(function(){ try{ document.getElementById(em?'_ofusaRlPass':'_ofusaRlEmail').focus(); }catch(e){} }, 50);
+  }
+  window.__ofusaDoLogin=function(){
+    var em=((document.getElementById('_ofusaRlEmail')||{}).value||'').trim(), pw=(document.getElementById('_ofusaRlPass')||{}).value||'';
+    var er=document.getElementById('_ofusaRlErr'), bt=document.getElementById('_ofusaRlBtn');
+    if(!em||!pw){ er.textContent='メールアドレスとパスワードを入れてください'; er.style.display='block'; return; }
+    bt.disabled=true; bt.textContent='確認中…';
+    SB().auth.signInWithPassword({email:em, password:pw}).then(function(r){
+      bt.disabled=false; bt.textContent='ログイン';
+      var tok=tokOf(r);
+      if(r.error||!tok){ er.textContent='メールアドレスまたはパスワードが正しくありません'; er.style.display='block'; return; }
+      try{ localStorage.setItem('ofusa_lastAuthEmail', em); }catch(e){}
+      done(tok);
+    }).catch(function(){ bt.disabled=false; bt.textContent='ログイン'; er.textContent='接続できませんでした。もう一度押してください'; er.style.display='block'; });
+  };
+})();
+</script>
+<style>
+:root{--text:#1a202c;--muted:#718096;--line:#e2e8f0;--bg:#f5f7fa;--card:#ffffff;--accent:#1a365d;}
+*{box-sizing:border-box;}
+html,body{margin:0;padding:0;}
+body{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Yu Gothic",sans-serif;background:var(--bg);color:var(--text);font-size:14px;line-height:1.6;padding:24px 20px 60px;}
+.container{max-width:1500px;margin:0 auto;}
+.sidebar{position:fixed;left:0;top:0;bottom:0;width:220px;background:#0f2040;color:#fff;padding:0 0 20px;overflow-y:auto;z-index:100;}
+.sidebar .sb-logo{padding:20px 18px 14px;font-size:15px;font-weight:700;color:#fff;}
+.sidebar .sb-group{padding:12px 18px 4px;font-size:10px;color:#475569;font-weight:700;letter-spacing:1px;}
+.sidebar .nav-item{display:flex;align-items:center;gap:9px;margin:1px 8px;padding:9px 14px;color:#94a3b8;font-size:13px;cursor:pointer;border-radius:6px;text-decoration:none;}
+.sidebar .nav-item:hover{background:rgba(255,255,255,.10);color:#fff;}
+.sidebar .nav-item.on{background:rgba(255,255,255,.14);color:#fff;}
+.sidebar .nav-item .badge{margin-left:auto;font-size:10px;font-weight:700;padding:1px 7px;border-radius:10px;background:rgba(59,130,246,.2);color:#93c5fd;}
+.sidebar .sb-me{padding:14px 18px 0;font-size:11px;color:#64748b;word-break:break-all;}
+#mainView.container{max-width:none;margin:0;padding-left:236px;padding-right:16px;}
+@media(max-width:820px){ .sidebar{width:158px;} #mainView.container{padding-left:170px;} }
+.page-header{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:18px;flex-wrap:wrap;gap:12px;}
+.page-title{margin:0 0 2px;font-size:22px;color:var(--accent);font-weight:700;}
+.page-subtitle{color:var(--muted);font-size:12px;}
+.ver{font-size:9px;color:var(--muted);letter-spacing:.03em;}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;}
+.btn{padding:8px 16px;border-radius:8px;border:1px solid var(--line);background:#fff;font-size:13px;font-weight:600;cursor:pointer;color:var(--text);font-family:inherit;}
+.btn:hover{background:#edf2f7;}
+.btn-primary{background:var(--accent);color:#fff;border-color:var(--accent);}
+.btn-primary:hover{background:#0f2349;}
+.btn-danger{color:#c53030;border-color:#feb2b2;}
+.btn-danger:hover{background:#fff5f5;}
+.btn-sm{padding:5px 10px;font-size:12px;}
+.kpis{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;}
+.kpi{background:#fff;border-radius:8px;padding:5px 11px;box-shadow:0 2px 6px rgba(0,0,0,.04);border-left:3px solid #cbd5e0;cursor:pointer;display:flex;align-items:baseline;gap:6px;}
+.kpi:hover{background:#f7fafc;}
+.kpi.on{outline:2px solid var(--accent);}
+.kpi .k{font-size:11.5px;color:var(--muted);}
+.kpi .v{font-size:15px;font-weight:700;}
+.filters{background:#fff;border-radius:10px;padding:12px 16px;margin-bottom:14px;box-shadow:0 2px 6px rgba(0,0,0,.04);display:flex;gap:10px;flex-wrap:wrap;align-items:center;}
+.filters input[type=text],.filters select{padding:7px 10px;border:1px solid var(--line);border-radius:7px;font-size:13px;background:#fff;color:var(--text);font-family:inherit;}
+.filters input[type=text]{min-width:220px;}
+.tablewrap{background:#fff;border-radius:10px;box-shadow:0 2px 6px rgba(0,0,0,.04);overflow:auto;}
+table{width:100%;border-collapse:collapse;font-size:12.5px;}
+th{background:#f7fafc;color:var(--muted);font-weight:600;text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);white-space:nowrap;position:sticky;top:0;z-index:1;}
+td{padding:9px 10px;border-bottom:1px solid #edf2f7;vertical-align:top;}
+#rows tr{cursor:pointer;}
+#rows tr:hover{background:#f7fafc;}
+.nm{font-weight:600;}
+.sub{color:var(--muted);font-size:11px;}
+.badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;white-space:nowrap;}
+.loading,.empty{padding:40px;text-align:center;color:var(--muted);}
+.ev{display:inline-block;width:22px;height:22px;line-height:22px;text-align:center;border-radius:6px;font-weight:800;font-size:12px;}
+.ev-A{background:#c6f6d5;color:#22543d;}.ev-B{background:#bee3f8;color:#2a4365;}.ev-C{background:#feebc8;color:#7b341e;}.ev-D{background:#fed7d7;color:#822727;}
+.prog{display:inline-block;width:60px;height:6px;background:#edf2f7;border-radius:999px;overflow:hidden;vertical-align:middle;margin-right:5px;}
+.prog i{display:block;height:100%;background:#3182ce;}
+.today-row{background:#fffbeb;}
+/* ドロワー */
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.35);display:none;z-index:150;}
+.overlay.on{display:block;}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:62vw;max-width:100%;background:#fff;z-index:151;transform:translateX(100%);transition:transform .2s;overflow-y:auto;box-shadow:-4px 0 20px rgba(0,0,0,.12);}
+.drawer.on{transform:translateX(0);}
+@media(max-width:900px){ .drawer{width:100vw;} }
+.dhead{position:sticky;top:0;background:#fff;border-bottom:1px solid var(--line);padding:14px 20px;z-index:3;display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+.dtitle{font-size:17px;font-weight:700;margin:0;flex:1;min-width:160px;}
+.dbody{padding:14px 20px 80px;}
+.sec-title{font-size:15px;font-weight:700;color:var(--accent);margin:18px 0 8px;padding-bottom:5px;border-bottom:2px solid #e2e8f0;display:flex;align-items:center;gap:8px;}
+.sec-title .r{margin-left:auto;display:flex;gap:6px;align-items:center;font-size:12px;font-weight:400;color:var(--muted);}
+.form{display:grid;grid-template-columns:82px minmax(120px,260px) 82px minmax(120px,260px);gap:7px 14px;align-items:center;font-size:13px;}
+.form label{color:var(--muted);font-size:12px;white-space:nowrap;}
+.form input,.form select,.form textarea,.qa textarea,.ex-row input,.ex-row textarea{width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:7px;font-size:13px;font-family:inherit;color:var(--text);background:#fff;}
+.form .full{grid-column:2 / -1;}
+.form textarea{min-height:80px;resize:vertical;}
+.ngbox{background:#fff5f5;border:1px solid #feb2b2;border-radius:8px;padding:8px 12px;font-size:12px;color:#9b2c2c;margin-top:10px;}
+.ngbox summary{cursor:pointer;font-weight:700;}
+.ngbox ul{margin:6px 0 0;padding-left:18px;columns:2;}
+.qcat{font-size:12px;font-weight:700;color:#fff;background:#4a5568;display:inline-block;padding:2px 10px;border-radius:999px;margin:14px 0 6px;}
+.qa{display:grid;grid-template-columns:28px minmax(180px,38%) 1fr 24px;gap:8px;align-items:start;padding:7px 0;border-bottom:1px dashed #edf2f7;}
+.qa .no{font-size:11px;color:var(--muted);padding-top:6px;text-align:right;}
+.qa .q{font-size:13px;white-space:pre-wrap;padding-top:5px;}
+.qa .q .exbtn{display:inline-block;font-size:10px;color:#2b6cb0;background:#ebf8ff;border-radius:4px;padding:0 5px;margin-left:4px;cursor:pointer;white-space:nowrap;}
+.qa .exbody{display:none;grid-column:2 / 4;font-size:12px;color:#4a5568;background:#f7fafc;border-left:3px solid #90cdf4;padding:6px 10px;border-radius:0 6px 6px 0;white-space:pre-wrap;}
+.qa .exbody.on{display:block;}
+.qa textarea{min-height:34px;resize:vertical;}
+.qa.filled textarea{background:#f0fff4;border-color:#c6f6d5;}
+.xbtn{border:none;background:none;color:#cbd5e0;cursor:pointer;font-size:15px;padding:4px 0;}
+.xbtn:hover{color:#e53e3e;}
+.ex-row{display:grid;grid-template-columns:minmax(160px,32%) 1fr 24px;gap:8px;padding:5px 0;}
+.ex-row textarea{min-height:34px;resize:vertical;}
+.addq{display:flex;gap:6px;margin-top:10px;align-items:center;}
+.addq select{flex:1;padding:6px 8px;border:1px solid var(--line);border-radius:7px;font-size:12.5px;font-family:inherit;}
+.msg{padding:10px 14px;border-radius:8px;font-size:13px;margin-bottom:12px;display:none;}
+.msg.err{background:#fff5f5;color:#c53030;border:1px solid #feb2b2;display:block;}
+.msg.ok{background:#f0fff4;color:#276749;border:1px solid #9ae6b4;display:block;}
+.toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#1a202c;color:#fff;padding:10px 20px;border-radius:999px;font-size:13px;z-index:300;opacity:0;transition:opacity .2s;pointer-events:none;}
+.toast.on{opacity:1;}
+.dirty-dot{display:none;font-size:11px;color:#c05621;font-weight:700;}
+.dirty-dot.on{display:inline;}
+/* 質問テンプレ */
+.stabs{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap;}
+.stab{border:1px solid var(--line);background:#fff;padding:6px 14px;font-size:13px;font-weight:600;color:var(--muted);cursor:pointer;border-radius:999px;font-family:inherit;}
+.stab.on{background:var(--accent);color:#fff;border-color:var(--accent);}
+#qRows td input,#qRows td textarea{width:100%;border:1px solid transparent;background:transparent;font-size:12.5px;font-family:inherit;padding:4px 6px;border-radius:6px;resize:vertical;color:var(--text);}
+#qRows td input:hover,#qRows td textarea:hover,#qRows td input:focus,#qRows td textarea:focus{border-color:#a0aec0;background:#fff;}
+#qRows tr.off td{opacity:.45;}
+/* ガイド */
+.kcard{background:#fff;border-radius:10px;box-shadow:0 2px 6px rgba(0,0,0,.04);padding:16px 20px;margin-bottom:14px;}
+.kcard h3{margin:0 0 10px;font-size:14px;color:var(--accent);}
+.kcard ul{margin:0;padding-left:20px;}
+.kcard li{margin:3px 0;}
+.ggrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;}
+.flow{counter-reset:f;}
+.flow .st{border-left:3px solid #90cdf4;padding:4px 0 4px 14px;margin-bottom:10px;}
+.flow .st b{display:block;font-size:13px;}
+.flow .st div{font-size:12.5px;color:#4a5568;}
+.kcard a{color:#2b6cb0;word-break:break-all;font-size:12px;}
+/* ログイン */
+.login{max-width:360px;margin:80px auto;background:#fff;border-radius:12px;padding:28px;box-shadow:0 4px 16px rgba(0,0,0,.06);}
+.login h2{margin:0 0 4px;font-size:18px;color:var(--accent);}
+.login p{margin:0 0 18px;font-size:12px;color:var(--muted);}
+.login input{width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:8px;margin-bottom:10px;font-size:14px;}
+</style>
+</head>
+<body>
+
+<div id="loginView" style="display:none;">
+  <div class="login">
+    <h2>面接管理システム</h2>
+    <p>案シスと同じアカウントでログインしてください。</p>
+    <div id="loginMsg" class="msg"></div>
+    <input type="email" id="liEmail" placeholder="メールアドレス" autocomplete="username">
+    <input type="password" id="liPass" placeholder="パスワード" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()">
+    <button class="btn btn-primary" style="width:100%;" onclick="doLogin()">ログイン</button>
+  </div>
+</div>
+
+<div id="mainView" class="container" style="display:none;">
+  <div class="sidebar">
+    <div class="sb-logo">🤝 面接管理システム</div>
+    <div class="sb-group">応募者</div>
+    <div class="nav-item on" data-page="list" onclick="showPage('list')">👥 応募者一覧 <span class="badge" id="navAll">0</span></div>
+    <div class="nav-item" data-page="list-yotei" onclick="showPage('list','面接予定')">📅 面接予定 <span class="badge" id="navYotei">0</span></div>
+    <div class="sb-group">準備</div>
+    <div class="nav-item" data-page="questions" onclick="showPage('questions')">❓ 質問テンプレ</div>
+    <div class="nav-item" data-page="guide" onclick="showPage('guide')">📘 面接ガイド・NG質問</div>
+    <div class="sb-group">操作</div>
+    <div class="nav-item" onclick="openNew()">＋ 新規登録</div>
+    <div class="nav-item" onclick="exportCsv()">⬇ 表示中をCSV</div>
+    <div class="sb-group">リンク</div>
+    <a class="nav-item" href="index.html">📋 案シスへ</a>
+    <div class="nav-item" onclick="doLogout()">🚪 ログアウト</div>
+    <div class="sb-me" id="meBox"></div>
+  </div>
+
+  <div class="page-header">
+    <div>
+      <h1 class="page-title" id="pageTitle">応募者一覧</h1>
+      <div class="page-subtitle" id="pageSub">中途採用の面接記録（質問と回答・評価・結果）</div>
+      <div class="ver">ver.20261202.01</div>
+    </div>
+    <div class="toolbar"><button class="btn btn-primary" onclick="openNew()">＋ 新規登録</button></div>
+  </div>
+
+  <!-- 一覧 -->
+  <div id="pgList">
+    <div class="kpis" id="kpis"></div>
+    <div class="filters">
+      <input type="text" id="fQ" placeholder="🔍 氏名・職種・回答の中身で検索" oninput="render()">
+      <select id="fKind" onchange="render()"><option value="">区分：すべて</option><option>正社員</option><option>パート</option><option>アルバイト</option><option>契約社員</option></select>
+      <select id="fYear" onchange="render()"><option value="">面接日：すべて</option></select>
+      <select id="fEval" onchange="render()"><option value="">評価：すべて</option><option>A</option><option>B</option><option>C</option><option>D</option><option value="-">未評価</option></select>
+      <span class="sub" id="cntLbl" style="margin-left:auto;"></span>
+    </div>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>面接日</th><th>氏名</th><th>区分</th><th>応募職種</th><th>面接</th><th>面接官</th><th>ステータス</th><th>評価</th><th>入社可能日</th><th>記入</th><th>ひとこと</th></tr></thead>
+        <tbody id="rows"><tr><td colspan="11" class="loading">読み込み中…</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 質問テンプレ -->
+  <div id="pgQuestions" style="display:none;">
+    <div class="filters">
+      <div class="stabs" id="tplTabs" style="margin:0;"></div>
+      <span class="sub">新規登録のときに選んだテンプレの質問（「使う」にチェックがあるもの）が面接シートに入ります。過去の面接シートは変わりません。</span>
+      <div style="margin-left:auto;display:flex;gap:6px;">
+        <button class="btn btn-sm" onclick="addQuestion()">＋ 質問を追加</button>
+        <button class="btn btn-sm" onclick="newTemplate()">＋ テンプレを作る</button>
+        <button class="btn btn-sm btn-primary" onclick="saveQuestions()">💾 保存</button>
+      </div>
+    </div>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th style="width:68px;">順番</th><th style="width:130px;">カテゴリ</th><th>質問</th><th>回答例（あれば）</th><th style="width:44px;">使う</th><th style="width:30px;"></th></tr></thead>
+        <tbody id="qRows"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ガイド -->
+  <div id="pgGuide" style="display:none;">
+    <div class="ggrid">
+      <div class="kcard">
+        <h3>🎯 最終面接の目的</h3>
+        <ul><li>経営者や役員クラスが参加し、最終的な入社可否の判断を下すこと</li><li>最終面接を通じ「この企業に入るんだ」という覚悟や意志を固めてもらうこと</li></ul>
+      </div>
+      <div class="kcard">
+        <h3>🧩 質問設計で押さえるべき3つのポイント</h3>
+        <ul><li>採用基準が判断できる質問を作る</li><li>中途採用では即戦力を図る質問を準備する</li><li>退職・転職理由は必ず盛り込む</li></ul>
+      </div>
+      <div class="kcard">
+        <h3>👀 面接で押さえたいポイント</h3>
+        <ul><li>発言はとことん深堀りする</li><li>思考・行動の軸に着目する</li><li>退職理由の前向きさや整合性を確認する</li><li>転職理由と志望動機との関係性を確認する</li></ul>
+      </div>
+      <div class="kcard" style="border:1px solid #feb2b2;background:#fffafa;">
+        <h3 style="color:#c53030;">🚫 NG質問（聞いてはいけないこと）</h3>
+        <ul id="ngList"></ul>
+        <div style="margin-top:8px;font-size:12px;color:#718096;">詳しいガイドラインは厚生労働省のページを参照：<br><a href="https://www.mhlw.go.jp/www2/topics/topics/saiyo/saiyo1.htm" target="_blank" rel="noopener">https://www.mhlw.go.jp/www2/topics/topics/saiyo/saiyo1.htm</a></div>
+      </div>
+    </div>
+    <div class="kcard">
+      <h3>🗣 質問の流れ（例）</h3>
+      <div class="flow">
+        <div class="st"><b>① 自己紹介・自己PR</b><div>これまでの経歴を踏まえて、簡単に自己紹介をお願いします／長所短所はなんですか？</div></div>
+        <div class="st"><b>② 退職理由・転職理由</b><div>前職を退職された理由を教えてください／なぜ転職しようという考えに至ったのでしょうか？／前職での成功体験・失敗体験を教えてください</div></div>
+        <div class="st"><b>③ 志望動機</b><div>なぜ弊社で働きたいと思ったのか教えてください／具体的に弊社のどういった点に興味がありますか？／入社したあと、やってみたいことはありますか？／ご自身の強みを、当社でどのように活かせるとお考えですか？</div></div>
+        <div class="st"><b>④ 職務適性</b><div>前職ではどのような業務を担当されていましたか？／培ってきたスキルや業務経験を当社でどのように活かしたいですか？／経験のない業務を行なうとき、どのように技術を習得しますか？</div></div>
+        <div class="st"><b>⑤ 性格・価値観</b><div>周りの人たちからはどんな性格だと言われますか？／今まで悩んだりしたとき、どのように乗り越えてきましたか？／今までの人生でもっとも努力したことは何ですか？／あなたが就職先を選ぶうえで重要視することは何ですか？</div></div>
+        <div class="st"><b>⑥ 他社の選考状況</b><div>ほかに選考を受けている企業はありますか？</div></div>
+        <div class="st"><b>⑦ 逆質問</b><div>何か質問ありますか？</div></div>
+        <div class="st"><b>⑧ 最後（条件の擦り合わせ）</b><div>いつ頃、入社していただけそうですか？</div></div>
+      </div>
+    </div>
+    <div class="kcard">
+      <h3>📚 参考文献</h3>
+      <ul>
+        <li><a href="https://saiyo-salon.jp/knowhow/mid-career-interviewer/" target="_blank" rel="noopener">https://saiyo-salon.jp/knowhow/mid-career-interviewer/</a></li>
+        <li><a href="https://saiyo.employment.en-japan.com/blog/interview-flow" target="_blank" rel="noopener">https://saiyo.employment.en-japan.com/blog/interview-flow</a></li>
+        <li><a href="https://saponet.mynavi.jp/column/detail/ty_saiyo_t03_50-interview-questions_210611.html" target="_blank" rel="noopener">https://saponet.mynavi.jp/column/detail/ty_saiyo_t03_50-interview-questions_210611.html</a></li>
+        <li><a href="https://jinji.stanby.co.jp/saiyou-knowhow/220819#m3-8" target="_blank" rel="noopener">https://jinji.stanby.co.jp/saiyou-knowhow/220819</a></li>
+        <li><a href="https://shikenagi.com/interview_answer_questions/" target="_blank" rel="noopener">https://shikenagi.com/interview_answer_questions/</a>（質問テンプレ・回答例の出典）</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<!-- 面接シート（ドロワー） -->
+<div class="overlay" id="ov" onclick="closeDrawer()"></div>
+<div class="drawer" id="dr">
+  <div class="dhead">
+    <div class="dtitle" id="dTitle">面接シート</div>
+    <span class="dirty-dot" id="dirty">● 未保存</span>
+    <button class="btn btn-sm" onclick="printSheet()">🖨 印刷</button>
+    <button class="btn btn-sm btn-danger" id="btnDel" onclick="delApplicant()">削除</button>
+    <button class="btn btn-sm btn-primary" onclick="saveApplicant()">💾 保存</button>
+    <button class="btn btn-sm" onclick="closeDrawer()">✕</button>
+  </div>
+  <div class="dbody" id="dBody"></div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+'use strict';
+var SUPABASE_URL = 'https://ehwlgbwpycglmopiqyty.supabase.co';
+var SUPABASE_KEY = 'sb_publishable_3ptyILIpGIcNA5sUBhFMbA_n0VxpY2u';
+var _sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {global:{fetch:__ofusaAuthFetch}}); window.__ofusaSb=_sb;
+
+var STATUSES = ['面接予定','面接済','二次面接予定','最終面接予定','内定','入社','不採用','辞退'];
+var ST_COLOR = {'面接予定':['#ebf8ff','#2b6cb0','#3182ce'],'面接済':['#edf2f7','#4a5568','#a0aec0'],'二次面接予定':['#faf5ff','#6b46c1','#805ad5'],'最終面接予定':['#faf5ff','#553c9a','#6b46c1'],'内定':['#f0fff4','#276749','#38a169'],'入社':['#c6f6d5','#22543d','#2f855a'],'不採用':['#fff5f5','#c53030','#e53e3e'],'辞退':['#fffaf0','#c05621','#dd6b20']};
+var STAGES = ['一次面接','二次面接','最終面接','カジュアル面談'];
+var KINDS = ['正社員','パート','アルバイト','契約社員'];
+var NG = ['本籍地や居住環境に関する質問','家族や家庭環境に関する質問','資産に関する質問','思想や信念に関する質問','特定の性別に限定した質問','宗教に関する質問','支持政党に関する質問','人生観に関する質問','既往歴や現在の疾患に関すること'];
+
+var me='', APPS=[], QS=[], fStatus='', curTpl='標準', cur=null, dirty=false;
+
+function el(id){ return document.getElementById(id); }
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+function toast(t){ var x=el('toast'); x.textContent=t; x.classList.add('on'); clearTimeout(toast._t); toast._t=setTimeout(function(){x.classList.remove('on');},2200); }
+function showMsg(id,txt,cls){ var m=el(id); m.textContent=txt; m.className='msg '+(txt?(cls||''):''); }
+function todayStr(){ var d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function fmtDate(s){ if(!s) return ''; var p=s.split('-'); var w='日月火水木金土'[new Date(s+'T00:00:00').getDay()]; return p[0]+'/'+p[1]+'/'+p[2]+'（'+w+'）'; }
+function stBadge(s){ var c=ST_COLOR[s]||['#edf2f7','#4a5568']; return '<span class="badge" style="background:'+c[0]+';color:'+c[1]+';">'+esc(s||'—')+'</span>'; }
+
+/* ---------- 認証 ---------- */
+function boot(){
+  _sb.auth.getSession().then(function(res){
+    if(res && res.data && res.data.session) onLoggedIn(res.data.session);
+    else el('loginView').style.display='block';
+  }).catch(function(){ el('loginView').style.display='block'; });
+}
+function doLogin(){
+  var email=el('liEmail').value.trim(), pass=el('liPass').value;
+  if(!email||!pass){ showMsg('loginMsg','メールアドレスとパスワードを入力してください','err'); return; }
+  _sb.auth.signInWithPassword({email:email,password:pass}).then(function(res){
+    if(res.error){ showMsg('loginMsg','ログインに失敗しました：'+res.error.message,'err'); return; }
+    try{ localStorage.setItem('ofusa_lastAuthEmail', email); }catch(e){}
+    onLoggedIn(res.data.session);
+  });
+}
+function doLogout(){ if(!confirm('ログアウトしますか？')) return; _sb.auth.signOut().then(function(){ location.reload(); }); }
+function onLoggedIn(session){
+  me=(session&&session.user&&session.user.email)||'';
+  el('loginView').style.display='none'; el('mainView').style.display='block';
+  el('meBox').textContent=me;
+  el('ngList').innerHTML=NG.map(function(t){return '<li>'+esc(t)+'</li>';}).join('');
+  loadAll();
+}
+function loadAll(){
+  return Promise.all([
+    _sb.from('mensetsu_applicants').select('*').order('interview_date',{ascending:false,nullsFirst:true}),
+    _sb.from('mensetsu_questions').select('*').order('template').order('sort')
+  ]).then(function(r){
+    if(r[0].error){ el('rows').innerHTML='<tr><td colspan="11" class="empty">読み込みに失敗しました：'+esc(r[0].error.message)+'</td></tr>'; return; }
+    APPS=r[0].data||[]; QS=(r[1].data)||[];
+    buildYears(); render();
+    if(el('pgQuestions').style.display!=='none') renderQuestions();
+    var id=new URLSearchParams(location.search).get('id'); if(id && !cur){ var a=APPS.find(function(x){return x.id===id;}); if(a) openApplicant(a.id); }
+  });
+}
+
+/* ---------- ページ切替 ---------- */
+function showPage(p, st){
+  if(p==='list'){ fStatus=st||''; }
+  el('pgList').style.display=p==='list'?'':'none';
+  el('pgQuestions').style.display=p==='questions'?'':'none';
+  el('pgGuide').style.display=p==='guide'?'':'none';
+  var key=(p==='list'&&st==='面接予定')?'list-yotei':p;
+  document.querySelectorAll('.sidebar .nav-item[data-page]').forEach(function(n){ n.classList.toggle('on', n.getAttribute('data-page')===key); });
+  el('pageTitle').textContent={list:'応募者一覧',questions:'質問テンプレ',guide:'面接ガイド・NG質問'}[p];
+  el('pageSub').textContent={list:'中途採用の面接記録（質問と回答・評価・結果）',questions:'面接シートに入る質問と回答例',guide:'面接の目的・押さえるポイント・聞いてはいけない質問'}[p];
+  if(p==='list') render();
+  if(p==='questions') renderQuestions();
+}
+
+/* ---------- 一覧 ---------- */
+function buildYears(){
+  var ys={}; APPS.forEach(function(a){ if(a.interview_date) ys[a.interview_date.slice(0,4)]=1; });
+  var v=el('fYear').value;
+  el('fYear').innerHTML='<option value="">面接日：すべて</option><option value="upcoming">今日以降</option>'+Object.keys(ys).sort().reverse().map(function(y){return '<option value="'+y+'">'+y+'年</option>';}).join('');
+  el('fYear').value=v;
+}
+function filled(a){ var arr=a.answers||[]; var n=arr.filter(function(x){return (x.answer||'').trim();}).length; return [n,arr.length]; }
+function matchSearch(a,q){
+  if(!q) return true;
+  var s=[a.name,a.kana,a.position,a.interviewer,a.comment,a.source].join(' ');
+  (a.answers||[]).forEach(function(x){ s+=' '+(x.answer||''); });
+  (a.extra||[]).forEach(function(x){ s+=' '+(x.label||'')+' '+(x.answer||''); });
+  return s.toLowerCase().indexOf(q.toLowerCase())>=0;
+}
+function filtered(ignoreStatus){
+  var q=el('fQ').value.trim(), k=el('fKind').value, y=el('fYear').value, ev=el('fEval').value, t=todayStr();
+  return APPS.filter(function(a){
+    if(!ignoreStatus && fStatus && a.status!==fStatus) return false;
+    if(k && a.kind!==k) return false;
+    if(y==='upcoming'){ if(!a.interview_date || a.interview_date<t) return false; }
+    else if(y && (a.interview_date||'').slice(0,4)!==y) return false;
+    if(ev==='-'){ if(a.evaluation) return false; } else if(ev && a.evaluation!==ev) return false;
+    return matchSearch(a,q);
+  });
+}
+function render(){
+  var base=filtered(true), cnt={};
+  base.forEach(function(a){ cnt[a.status]=(cnt[a.status]||0)+1; });
+  el('kpis').innerHTML='<div class="kpi'+(fStatus?'':' on')+'" style="border-left-color:#1a365d;" onclick="setStatus(\'\')"><span class="k">すべて</span><span class="v">'+base.length+'</span></div>'+
+    STATUSES.map(function(s){ return '<div class="kpi'+(fStatus===s?' on':'')+'" style="border-left-color:'+ST_COLOR[s][2]+';" onclick="setStatus(\''+s+'\')"><span class="k">'+s+'</span><span class="v">'+(cnt[s]||0)+'</span></div>'; }).join('');
+  el('navAll').textContent=APPS.length;
+  el('navYotei').textContent=APPS.filter(function(a){return /予定/.test(a.status||'');}).length;
+  var list=filtered(false), t=todayStr();
+  el('cntLbl').textContent=list.length+'件';
+  if(!list.length){ el('rows').innerHTML='<tr><td colspan="11" class="empty">該当する応募者はいません</td></tr>'; return; }
+  el('rows').innerHTML=list.map(function(a){
+    var f=filled(a), pct=f[1]?Math.round(f[0]/f[1]*100):0;
+    var time=a.interview_time?' '+esc(a.interview_time):'';
+    return '<tr class="'+(a.interview_date===t?'today-row':'')+'" onclick="openApplicant(\''+a.id+'\')">'+
+      '<td style="white-space:nowrap;">'+(a.interview_date?esc(fmtDate(a.interview_date))+time:'<span class="sub">未定</span>')+(a.interview_date===t?' <span class="badge" style="background:#f6ad55;color:#7b341e;">今日</span>':'')+'</td>'+
+      '<td><div class="nm">'+esc(a.name)+'</div>'+(a.kana?'<div class="sub">'+esc(a.kana)+'</div>':'')+'</td>'+
+      '<td>'+esc(a.kind||'')+'</td><td>'+esc(a.position||'')+'</td><td style="white-space:nowrap;">'+esc(a.stage||'')+'</td><td>'+esc(a.interviewer||'')+'</td>'+
+      '<td>'+stBadge(a.status)+'</td>'+
+      '<td>'+(a.evaluation?'<span class="ev ev-'+esc(a.evaluation)+'">'+esc(a.evaluation)+'</span>':'<span class="sub">—</span>')+'</td>'+
+      '<td style="white-space:nowrap;">'+esc(a.available_date||'')+'</td>'+
+      '<td style="white-space:nowrap;"><span class="prog"><i style="width:'+pct+'%"></i></span><span class="sub">'+f[0]+'/'+f[1]+'</span></td>'+
+      '<td><div class="sub" style="max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+esc(a.comment||'')+'</div></td></tr>';
+  }).join('');
+}
+function setStatus(s){ fStatus=s; render(); }
+
+/* ---------- 面接シート ---------- */
+function templates(){ var t={}; QS.forEach(function(q){ t[q.template]=1; }); var a=Object.keys(t); a.sort(function(x,y){ return x==='標準'?-1:y==='標準'?1:x.localeCompare(y); }); if(!a.length) a=['標準']; return a; }
+function exampleFor(question){
+  var norm=function(s){ return String(s||'').replace(/[\s？?。①-⑨]/g,''); };
+  var n=norm(question); if(!n) return '';
+  var hit=QS.find(function(q){ return q.example && norm(q.question)===n; });
+  if(!hit) hit=QS.find(function(q){ return q.example && (norm(q.question).indexOf(n)===0 || n.indexOf(norm(q.question))===0); });
+  return hit?hit.example:'';
+}
+function openNew(){
+  var tpls=templates();
+  cur={ id:null, name:'', kana:'', kind:'正社員', position:'', source:'', phone:'', email:'', interview_date:todayStr(), interview_time:'', stage:'一次面接', interviewer:'', status:'面接予定', evaluation:'', available_date:'', resume_url:'', template:tpls[0], answers:[], extra:[], comment:'' };
+  cur.answers=answersFromTemplate(cur.template);
+  cur.extra=[];
+  dirty=false; drawSheet(); openDrawer();
+}
+function answersFromTemplate(t){
+  return QS.filter(function(q){ return q.template===t && q.active; }).sort(function(a,b){return a.sort-b.sort;})
+    .map(function(q,i){ return {no:i+1, category:q.category||'', question:q.question, answer:''}; });
+}
+function openApplicant(id){
+  var a=APPS.find(function(x){return x.id===id;}); if(!a) return;
+  cur=JSON.parse(JSON.stringify(a)); cur.answers=cur.answers||[]; cur.extra=cur.extra||[];
+  dirty=false; drawSheet(); openDrawer();
+  try{ history.replaceState(null,'','?id='+id); }catch(e){}
+}
+function openDrawer(){ el('ov').classList.add('on'); el('dr').classList.add('on'); el('dr').scrollTop=0; }
+function closeDrawer(force){
+  if(dirty && !force && !confirm('保存していない変更があります。閉じますか？')) return;
+  el('ov').classList.remove('on'); el('dr').classList.remove('on'); cur=null; dirty=false;
+  try{ history.replaceState(null,'',location.pathname); }catch(e){}
+}
+function setDirty(){ dirty=true; el('dirty').classList.add('on'); }
+function opt(list,v){ return list.map(function(x){ return '<option'+(x===v?' selected':'')+'>'+esc(x)+'</option>'; }).join(''); }
+function drawSheet(){
+  var a=cur;
+  el('dTitle').textContent=a.id?('面接シート：'+a.name+' さん'):'新規登録';
+  el('btnDel').style.display=a.id?'':'none';
+  el('dirty').classList.toggle('on',dirty);
+  var h='';
+  h+='<div class="sec-title">基本情報</div><div class="form">'+
+    '<label>氏名 *</label><input id="fName" value="'+esc(a.name)+'" placeholder="例：山田 花子">'+
+    '<label>ふりがな</label><input id="fKana" value="'+esc(a.kana)+'">'+
+    '<label>区分</label><select id="fKindE">'+opt(KINDS,a.kind)+'</select>'+
+    '<label>応募職種</label><input id="fPos" value="'+esc(a.position)+'" placeholder="例：申請事務">'+
+    '<label>面接日</label><input type="date" id="fDate" value="'+esc(a.interview_date||'')+'">'+
+    '<label>時間</label><input id="fTime" value="'+esc(a.interview_time)+'" placeholder="例：14:00〜">'+
+    '<label>面接</label><select id="fStage">'+opt(STAGES,a.stage)+'</select>'+
+    '<label>面接官</label><input id="fInt" value="'+esc(a.interviewer)+'" placeholder="例：大房・鈴木">'+
+    '<label>ステータス</label><select id="fSt">'+opt(STATUSES,a.status)+'</select>'+
+    '<label>評価</label><select id="fEv"><option value="">—</option>'+opt(['A','B','C','D'],a.evaluation)+'</select>'+
+    '<label>入社可能日</label><input id="fAvail" value="'+esc(a.available_date)+'" placeholder="例：2026年4月">'+
+    '<label>応募経路</label><input id="fSrc" value="'+esc(a.source)+'" placeholder="例：Indeed・紹介">'+
+    '<label>電話</label><input id="fTel" value="'+esc(a.phone)+'">'+
+    '<label>メール</label><input id="fMail" value="'+esc(a.email)+'">'+
+    '<label>履歴書URL</label><input id="fUrl" class="full" value="'+esc(a.resume_url)+'" placeholder="Googleドライブのリンクなど">'+
+    (a.resume_url?'<label></label><div class="full"><a href="'+esc(a.resume_url)+'" target="_blank" rel="noopener" style="font-size:12px;">📎 履歴書を開く</a></div>':'')+
+    '<label>総合コメント</label><textarea id="fCom" class="full" placeholder="人物の印象・合否の理由・次回確認したいことなど">'+esc(a.comment)+'</textarea>'+
+  '</div>';
+  h+='<details class="ngbox"><summary>🚫 NG質問（聞いてはいけないこと）を確認</summary><ul>'+NG.map(function(t){return '<li>'+esc(t)+'</li>';}).join('')+'</ul></details>';
+  // 質問と回答
+  var f=filled(a);
+  h+='<div class="sec-title">質問と回答 <span class="sub" style="font-weight:400;">'+f[0]+'/'+f[1]+' 記入</span><span class="r">'+
+     (!a.id?'テンプレ <select id="fTpl" onchange="changeTpl(this.value)" style="padding:3px 6px;border:1px solid #e2e8f0;border-radius:6px;font-size:12px;">'+opt(templates(),a.template)+'</select>':'')+
+     '<label style="cursor:pointer;"><input type="checkbox" id="exAll" onchange="toggleAllEx(this.checked)"> 回答例を全部ひらく</label></span></div>';
+  var lastCat=null;
+  a.answers.forEach(function(x,i){
+    if(x.category && x.category!==lastCat){ h+='<div class="qcat">'+esc(x.category)+'</div>'; lastCat=x.category; }
+    var ex=exampleFor(x.question);
+    h+='<div class="qa'+((x.answer||'').trim()?' filled':'')+'" id="qa'+i+'"><div class="no">'+(i+1)+'</div>'+
+      '<div class="q">'+esc(x.question)+(ex?'<span class="exbtn" onclick="toggleEx('+i+')">回答例</span>':'')+'</div>'+
+      '<textarea data-i="'+i+'" oninput="ansIn(this)" placeholder="回答メモ">'+esc(x.answer)+'</textarea>'+
+      '<button class="xbtn" title="この質問を外す" onclick="rmQ('+i+')">×</button>'+
+      (ex?'<div class="exbody" id="ex'+i+'">'+esc(ex)+'</div>':'')+'</div>';
+  });
+  var opts=QS.filter(function(q){return q.active;}).map(function(q){ return '<option value="'+q.id+'">['+esc(q.template)+'] '+esc((q.category?q.category+'：':'')+q.question.replace(/\n/g,' ').slice(0,60))+'</option>'; }).join('');
+  h+='<div class="addq"><select id="addQSel"><option value="">テンプレから質問を足す…</option>'+opts+'</select><button class="btn btn-sm" onclick="addQFromTpl()">＋ 追加</button><button class="btn btn-sm" onclick="addQFree()">＋ 自由に質問を書く</button></div>';
+  // フリーメモ
+  h+='<div class="sec-title">その他のメモ <span class="r"><button class="btn btn-sm" onclick="addExtra()">＋ 行を追加</button></span></div>';
+  if(!a.extra.length) h+='<div class="sub">雑談・気になった点・追加で聞いたことなど、自由に残せます。</div>';
+  a.extra.forEach(function(x,i){
+    h+='<div class="ex-row"><input data-j="'+i+'" data-k="label" oninput="exIn(this)" value="'+esc(x.label)+'" placeholder="項目（例：休日の過ごし方）"><textarea data-j="'+i+'" data-k="answer" oninput="exIn(this)" placeholder="内容">'+esc(x.answer)+'</textarea><button class="xbtn" onclick="rmExtra('+i+')">×</button></div>';
+  });
+  if(a.sheet_name) h+='<div class="sub" style="margin-top:20px;">元のシート：'+esc(a.sheet_name)+'（'+esc(a.created_by||'')+'）</div>';
+  el('dBody').innerHTML=h;
+  el('dBody').querySelectorAll('.form input,.form select,.form textarea').forEach(function(n){ n.addEventListener('input',setDirty); n.addEventListener('change',setDirty); });
+  autoGrowAll();
+}
+function autoGrow(t){ t.style.height='auto'; t.style.height=Math.min(Math.max(t.scrollHeight+2,34),400)+'px'; }
+function autoGrowAll(){ el('dBody').querySelectorAll('.qa textarea,.ex-row textarea').forEach(autoGrow); }
+function readForm(){
+  if(!cur || !el('fName')) return;
+  var g=function(id){ var n=el(id); return n?n.value.trim():''; };
+  cur.name=g('fName'); cur.kana=g('fKana'); cur.kind=g('fKindE'); cur.position=g('fPos'); cur.interview_date=g('fDate')||null; cur.interview_time=g('fTime');
+  cur.stage=g('fStage'); cur.interviewer=g('fInt'); cur.status=g('fSt'); cur.evaluation=g('fEv'); cur.available_date=g('fAvail'); cur.source=g('fSrc');
+  cur.phone=g('fTel'); cur.email=g('fMail'); cur.resume_url=g('fUrl'); cur.comment=el('fCom').value;
+}
+function ansIn(t){ var i=+t.dataset.i; cur.answers[i].answer=t.value; el('qa'+i).classList.toggle('filled',!!t.value.trim()); autoGrow(t); setDirty(); }
+function exIn(t){ cur.extra[+t.dataset.j][t.dataset.k]=t.value; if(t.tagName==='TEXTAREA') autoGrow(t); setDirty(); }
+function toggleEx(i){ var b=el('ex'+i); if(b) b.classList.toggle('on'); }
+function toggleAllEx(on){ el('dBody').querySelectorAll('.exbody').forEach(function(b){ b.classList.toggle('on',on); }); }
+function rmQ(i){ var x=cur.answers[i]; if((x.answer||'').trim() && !confirm('回答が入っています。この質問を外しますか？')) return; readForm(); cur.answers.splice(i,1); renum(); setDirty(); drawSheet(); }
+function renum(){ cur.answers.forEach(function(x,i){ x.no=i+1; }); }
+function addQFromTpl(){ var id=el('addQSel').value; if(!id) return; var q=QS.find(function(x){return String(x.id)===id;}); if(!q) return; readForm(); cur.answers.push({no:0,category:q.category||'',question:q.question,answer:''}); renum(); setDirty(); drawSheet(); scrollToQ(cur.answers.length-1); }
+function addQFree(){ var t=prompt('質問を入力してください'); if(!t||!t.trim()) return; readForm(); cur.answers.push({no:0,category:'追加質問',question:t.trim(),answer:''}); renum(); setDirty(); drawSheet(); scrollToQ(cur.answers.length-1); }
+function scrollToQ(i){ var n=el('qa'+i); if(n){ n.scrollIntoView({block:'center'}); var t=n.querySelector('textarea'); if(t) t.focus(); } }
+function addExtra(){ readForm(); cur.extra.push({label:'',answer:''}); setDirty(); drawSheet(); var r=el('dBody').querySelectorAll('.ex-row input'); if(r.length) r[r.length-1].focus(); }
+function rmExtra(i){ readForm(); cur.extra.splice(i,1); setDirty(); drawSheet(); }
+function changeTpl(t){
+  readForm();
+  var has=cur.answers.some(function(x){return (x.answer||'').trim();});
+  if(has && !confirm('入力した回答は消えます。テンプレを切り替えますか？')){ el('fTpl').value=cur.template; return; }
+  cur.template=t; cur.answers=answersFromTemplate(t); drawSheet();
+}
+function saveApplicant(){
+  readForm();
+  if(!cur.name){ alert('氏名を入力してください'); el('fName').focus(); return; }
+  var row={ name:cur.name, kana:cur.kana, kind:cur.kind, position:cur.position, source:cur.source, phone:cur.phone, email:cur.email,
+    interview_date:cur.interview_date||null, interview_time:cur.interview_time, stage:cur.stage, interviewer:cur.interviewer, status:cur.status,
+    evaluation:cur.evaluation||null, available_date:cur.available_date, resume_url:cur.resume_url, template:cur.template,
+    answers:cur.answers, extra:cur.extra.filter(function(x){return (x.label||'').trim()||(x.answer||'').trim();}), comment:cur.comment, updated_at:new Date().toISOString() };
+  var p = cur.id ? _sb.from('mensetsu_applicants').update(row).eq('id',cur.id).select().single()
+                 : _sb.from('mensetsu_applicants').insert(Object.assign(row,{created_by:me})).select().single();
+  p.then(function(r){
+    if(r.error){ alert('保存できませんでした：'+r.error.message); return; }
+    var d=r.data, i=APPS.findIndex(function(x){return x.id===d.id;});
+    if(i>=0) APPS[i]=d; else APPS.unshift(d);
+    cur=JSON.parse(JSON.stringify(d)); dirty=false; drawSheet(); buildYears(); render(); toast('保存しました');
+    try{ history.replaceState(null,'','?id='+d.id); }catch(e){}
+  });
+}
+function delApplicant(){
+  if(!cur||!cur.id) return;
+  if(!confirm(cur.name+' さんの面接記録を削除します。元に戻せません。よろしいですか？')) return;
+  _sb.from('mensetsu_applicants').delete().eq('id',cur.id).then(function(r){
+    if(r.error){ alert('削除できませんでした：'+r.error.message); return; }
+    var id=cur.id; APPS=APPS.filter(function(x){return x.id!==id;}); closeDrawer(true); render(); toast('削除しました');
+  });
+}
+document.addEventListener('keydown',function(e){
+  if((e.ctrlKey||e.metaKey) && e.key==='s' && el('dr').classList.contains('on')){ e.preventDefault(); saveApplicant(); }
+  if(e.key==='Escape' && el('dr').classList.contains('on')) closeDrawer();
+});
+window.addEventListener('beforeunload',function(e){ if(dirty){ e.preventDefault(); e.returnValue=''; } });
+
+/* ---------- 印刷 ---------- */
+function printSheet(){
+  readForm(); var a=cur, rows='';
+  var lastCat=null;
+  a.answers.forEach(function(x,i){
+    rows+='<tr><td class="c">'+(i+1)+'</td><td class="c">'+(x.category!==lastCat?esc(x.category):'')+'</td><td>'+esc(x.question).replace(/\n/g,'<br>')+'</td><td>'+esc(x.answer).replace(/\n/g,'<br>')+'</td></tr>';
+    lastCat=x.category;
+  });
+  var ex=a.extra.filter(function(x){return (x.label||'').trim()||(x.answer||'').trim();}).map(function(x){ return '<tr><td colspan="2"></td><td>'+esc(x.label)+'</td><td>'+esc(x.answer).replace(/\n/g,'<br>')+'</td></tr>'; }).join('');
+  var w=window.open('','_blank');
+  w.document.write('<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8"><title>面接シート_'+esc(a.name)+'</title><style>body{font-family:"Hiragino Sans","Yu Gothic",sans-serif;font-size:11px;margin:16mm 12mm;color:#111}h1{font-size:16px;margin:0 0 6px}.meta{display:grid;grid-template-columns:repeat(4,auto);gap:2px 14px;justify-content:start;margin-bottom:10px;font-size:11px}.meta b{color:#555;font-weight:400}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:4px 6px;vertical-align:top}th{background:#eee}.c{text-align:center;white-space:nowrap}td:nth-child(3){width:38%}.com{border:1px solid #999;padding:6px;margin-top:10px;min-height:40px;white-space:pre-wrap}@page{size:A4;margin:0}</style></head><body>'+
+    '<h1>【中途採用面接】'+esc(a.name)+' さん</h1><div class="meta">'+
+    '<b>面接日</b><span>'+esc(a.interview_date?fmtDate(a.interview_date):'')+' '+esc(a.interview_time)+'</span><b>面接</b><span>'+esc(a.stage)+'</span>'+
+    '<b>区分・職種</b><span>'+esc(a.kind)+' '+esc(a.position)+'</span><b>面接官</b><span>'+esc(a.interviewer)+'</span>'+
+    '<b>ステータス</b><span>'+esc(a.status)+'</span><b>評価</b><span>'+esc(a.evaluation||'')+'</span>'+
+    '<b>入社可能日</b><span>'+esc(a.available_date)+'</span><b>応募経路</b><span>'+esc(a.source)+'</span></div>'+
+    '<table><thead><tr><th>No</th><th>カテゴリ</th><th>質問</th><th>回答</th></tr></thead><tbody>'+rows+ex+'</tbody></table>'+
+    '<div class="com"><b>総合コメント：</b>\n'+esc(a.comment)+'</div><script>window.onload=function(){window.print();}<\/script></body></html>');
+  w.document.close();
+}
+
+/* ---------- CSV ---------- */
+function exportCsv(){
+  var list=filtered(false);
+  var head=['面接日','時間','氏名','ふりがな','区分','応募職種','面接','面接官','ステータス','評価','入社可能日','応募経路','電話','メール','総合コメント','記入数'];
+  var q=function(v){ v=String(v==null?'':v); return '"'+v.replace(/"/g,'""')+'"'; };
+  var lines=[head.map(q).join(',')].concat(list.map(function(a){ var f=filled(a); return [a.interview_date,a.interview_time,a.name,a.kana,a.kind,a.position,a.stage,a.interviewer,a.status,a.evaluation,a.available_date,a.source,a.phone,a.email,a.comment,f[0]+'/'+f[1]].map(q).join(','); }));
+  var blob=new Blob(['﻿'+lines.join('\r\n')],{type:'text/csv'});
+  var link=document.createElement('a'); link.href=URL.createObjectURL(blob); link.download='面接一覧_'+todayStr()+'.csv'; link.click();
+}
+
+/* ---------- 質問テンプレ ---------- */
+var QDEL=[];
+function renderQuestions(){
+  var tpls=templates(); if(tpls.indexOf(curTpl)<0) curTpl=tpls[0];
+  el('tplTabs').innerHTML=tpls.map(function(t){ var n=QS.filter(function(q){return q.template===t;}).length; return '<button class="stab'+(t===curTpl?' on':'')+'" onclick="curTpl=\''+esc(t)+'\';renderQuestions()">'+esc(t)+' <span style="opacity:.6;font-weight:400;">'+n+'</span></button>'; }).join('');
+  var list=QS.filter(function(q){return q.template===curTpl;}).sort(function(a,b){return a.sort-b.sort;});
+  el('qRows').innerHTML=list.map(function(q){
+    var k=q.id||q._tmp;
+    return '<tr class="'+(q.active?'':'off')+'"><td><input type="number" value="'+q.sort+'" data-k="'+k+'" data-f="sort" oninput="qIn(this)"></td>'+
+      '<td><input value="'+esc(q.category)+'" data-k="'+k+'" data-f="category" oninput="qIn(this)"></td>'+
+      '<td><textarea rows="2" data-k="'+k+'" data-f="question" oninput="qIn(this)">'+esc(q.question)+'</textarea></td>'+
+      '<td><textarea rows="2" data-k="'+k+'" data-f="example" oninput="qIn(this)" placeholder="—">'+esc(q.example)+'</textarea></td>'+
+      '<td style="text-align:center;"><input type="checkbox" style="width:auto;" '+(q.active?'checked':'')+' data-k="'+k+'" data-f="active" onchange="qIn(this);renderQuestions()"></td>'+
+      '<td><button class="xbtn" onclick="rmQuestion(\''+k+'\')">×</button></td></tr>';
+  }).join('') || '<tr><td colspan="6" class="empty">質問がありません。「＋ 質問を追加」から作れます。</td></tr>';
+}
+function qFind(k){ return QS.find(function(q){ return String(q.id||q._tmp)===String(k); }); }
+function qIn(t){ var q=qFind(t.dataset.k); if(!q) return; var f=t.dataset.f; q[f]= f==='active'?t.checked : f==='sort'?(+t.value||0) : t.value; q._dirty=true; }
+function addQuestion(){
+  var list=QS.filter(function(q){return q.template===curTpl;});
+  var mx=list.reduce(function(m,q){return Math.max(m,q.sort);},0);
+  QS.push({_tmp:'t'+Date.now(), template:curTpl, sort:mx+1, category:list.length?list[list.length-1].category:'', question:'', example:'', active:true, _dirty:true});
+  renderQuestions(); var ts=el('qRows').querySelectorAll('textarea[data-f=question]'); if(ts.length) ts[ts.length-1].focus();
+}
+function rmQuestion(k){ var q=qFind(k); if(!q) return; if(q.question && !confirm('この質問を削除しますか？（過去の面接シートには残ります）')) return; if(q.id) QDEL.push(q.id); QS=QS.filter(function(x){return x!==q;}); renderQuestions(); }
+function newTemplate(){ var n=prompt('新しいテンプレの名前（例：パート用・最終面接用）'); if(!n||!n.trim()) return; n=n.trim(); if(templates().indexOf(n)>=0){ curTpl=n; renderQuestions(); return; }
+  var copy=confirm('「'+curTpl+'」の質問をコピーして作りますか？\n（キャンセル＝空のテンプレ）');
+  if(copy) QS.filter(function(q){return q.template===curTpl;}).forEach(function(q,i){ QS.push({_tmp:'t'+Date.now()+'_'+i, template:n, sort:q.sort, category:q.category, question:q.question, example:q.example, active:q.active, _dirty:true}); });
+  else QS.push({_tmp:'t'+Date.now(), template:n, sort:1, category:'', question:'', example:'', active:true, _dirty:true});
+  curTpl=n; renderQuestions(); toast('「保存」を押すと確定します'); }
+function saveQuestions(){
+  var bad=QS.filter(function(q){return q._dirty && !String(q.question||'').trim();});
+  if(bad.length){ alert('質問が空の行があります。入力するか削除してください。'); return; }
+  var ups=QS.filter(function(q){return q._dirty;}), jobs=[];
+  var now=new Date().toISOString();
+  ups.filter(function(q){return q.id;}).forEach(function(q){ jobs.push(_sb.from('mensetsu_questions').update({template:q.template,sort:q.sort,category:q.category,question:q.question,example:q.example,active:q.active,updated_at:now}).eq('id',q.id)); });
+  var ins=ups.filter(function(q){return !q.id;}).map(function(q){ return {template:q.template,sort:q.sort,category:q.category,question:q.question,example:q.example,active:q.active}; });
+  if(ins.length) jobs.push(_sb.from('mensetsu_questions').insert(ins));
+  if(QDEL.length) jobs.push(_sb.from('mensetsu_questions').delete().in('id',QDEL));
+  if(!jobs.length){ toast('変更はありません'); return; }
+  Promise.all(jobs).then(function(rs){
+    var err=rs.find(function(r){return r.error;}); if(err){ alert('保存できませんでした：'+err.error.message); return; }
+    QDEL=[]; toast('質問テンプレを保存しました');
+    _sb.from('mensetsu_questions').select('*').order('template').order('sort').then(function(r){ if(!r.error){ QS=r.data; renderQuestions(); } });
+  });
+}
+
+boot();
+</script>
+</body>
+</html>
