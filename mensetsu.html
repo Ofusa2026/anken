@@ -201,6 +201,19 @@ td{padding:9px 10px;border-bottom:1px solid #edf2f7;vertical-align:top;}
 .flow .st b{display:block;font-size:13px;}
 .flow .st div{font-size:12.5px;color:#4a5568;}
 .kcard a{color:#2b6cb0;word-break:break-all;font-size:12px;}
+/* カレンダー取込 */
+.modal{position:fixed;inset:0;display:none;z-index:200;align-items:flex-start;justify-content:center;padding:40px 16px;background:rgba(0,0,0,.35);overflow:auto;}
+.modal.on{display:flex;}
+.mbox{background:#fff;border-radius:12px;width:min(920px,100%);box-shadow:0 20px 60px rgba(0,0,0,.25);}
+.mhead{display:flex;align-items:center;gap:10px;padding:14px 20px;border-bottom:1px solid var(--line);}
+.mhead h3{margin:0;font-size:16px;color:var(--accent);flex:1;}
+.mbody{padding:14px 20px 20px;}
+.cal-row{display:grid;grid-template-columns:26px 150px 1fr 150px 110px;gap:10px;align-items:center;padding:8px 6px;border-bottom:1px solid #edf2f7;font-size:13px;}
+.cal-row.done{opacity:.55;}
+.cal-row input[type=text],.cal-row select{width:100%;padding:4px 6px;border:1px solid var(--line);border-radius:6px;font-size:12.5px;font-family:inherit;}
+.cal-row .t{font-size:11px;color:var(--muted);}
+.calset{background:#f7fafc;border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:12px;font-size:12.5px;}
+.calset input{width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:6px;font-size:12.5px;margin:3px 0 8px;font-family:inherit;}
 /* ログイン */
 .login{max-width:360px;margin:80px auto;background:#fff;border-radius:12px;padding:28px;box-shadow:0 4px 16px rgba(0,0,0,.06);}
 .login h2{margin:0 0 4px;font-size:18px;color:var(--accent);}
@@ -232,6 +245,7 @@ td{padding:9px 10px;border-bottom:1px solid #edf2f7;vertical-align:top;}
     <div class="nav-item" data-page="guide" onclick="showPage('guide')">📘 面接ガイド・NG質問</div>
     <div class="sb-group">操作</div>
     <div class="nav-item" onclick="openNew()">＋ 新規登録</div>
+    <div class="nav-item" onclick="openCal()">📅 カレンダーから取込 <span class="badge" id="navCal" style="display:none;background:rgba(239,68,68,.2);color:#fca5a5;">0</span></div>
     <div class="nav-item" onclick="exportCsv()">⬇ 表示中をCSV</div>
     <div class="sb-group">リンク</div>
     <a class="nav-item" href="index.html">📋 案シスへ</a>
@@ -243,9 +257,9 @@ td{padding:9px 10px;border-bottom:1px solid #edf2f7;vertical-align:top;}
     <div>
       <h1 class="page-title" id="pageTitle">応募者一覧</h1>
       <div class="page-subtitle" id="pageSub">中途採用の面接記録（質問と回答・評価・結果）</div>
-      <div class="ver">ver.20261202.01</div>
+      <div class="ver">ver.20261202.02</div>
     </div>
-    <div class="toolbar"><button class="btn btn-primary" onclick="openNew()">＋ 新規登録</button></div>
+    <div class="toolbar"><button class="btn" onclick="openCal()">📅 カレンダーから取込 <span id="tbCal" class="badge" style="display:none;background:#e53e3e;color:#fff;margin-left:4px;">0</span></button><button class="btn btn-primary" onclick="openNew()">＋ 新規登録</button></div>
   </div>
 
   <!-- 一覧 -->
@@ -279,7 +293,7 @@ td{padding:9px 10px;border-bottom:1px solid #edf2f7;vertical-align:top;}
     </div>
     <div class="tablewrap">
       <table>
-        <thead><tr><th style="width:68px;">順番</th><th style="width:130px;">カテゴリ</th><th>質問</th><th>回答例（あれば）</th><th style="width:44px;">使う</th><th style="width:30px;"></th></tr></thead>
+        <thead><tr><th style="width:56px;">順番</th><th style="width:130px;">カテゴリ</th><th>質問</th><th>回答例（あれば）</th><th style="width:44px;">使う</th><th style="width:30px;"></th></tr></thead>
         <tbody id="qRows"></tbody>
       </table>
     </div>
@@ -345,6 +359,29 @@ td{padding:9px 10px;border-bottom:1px solid #edf2f7;vertical-align:top;}
   </div>
   <div class="dbody" id="dBody"></div>
 </div>
+<div class="modal" id="calModal" onclick="if(event.target===this)closeCal()">
+  <div class="mbox">
+    <div class="mhead"><h3>📅 Googleカレンダーから面接予定を取込</h3>
+      <button class="btn btn-sm" onclick="toggleCalSet()">⚙ 設定</button>
+      <button class="btn btn-sm" onclick="loadCal(true)">🔄 読み込み直す</button>
+      <button class="btn btn-sm" onclick="closeCal()">✕</button></div>
+    <div class="mbody">
+      <div class="calset" id="calSet" style="display:none;">
+        <b>接続の設定</b>（最初の1回だけ。mail@gyosei-cambo.com のカレンダーを読むための Apps Script の URL と合言葉）
+        <div>ウェブアプリのURL<input id="calUrl" placeholder="https://script.google.com/macros/s/……/exec"></div>
+        <div>合言葉<input id="calTok" placeholder="setup を実行したときに出た合言葉"></div>
+        <div style="display:flex;gap:8px;align-items:center;"><button class="btn btn-sm btn-primary" onclick="saveCalSet()">保存して読み込む</button>
+        <span class="sub">読む範囲：<select id="calPast" style="padding:3px;border:1px solid #e2e8f0;border-radius:5px;"><option value="7">7日前</option><option value="14" selected>14日前</option><option value="30">30日前</option><option value="90">90日前</option></select> 〜 <select id="calDays" style="padding:3px;border:1px solid #e2e8f0;border-radius:5px;"><option value="30">30日後</option><option value="60" selected>60日後</option><option value="120">120日後</option></select></span></div>
+      </div>
+      <div id="calMsg" class="sub" style="margin-bottom:8px;"></div>
+      <div id="calList"></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;align-items:center;">
+        <span class="sub" id="calSelCnt"></span>
+        <button class="btn btn-primary" onclick="importCal()">選んだ予定を登録</button>
+      </div>
+    </div>
+  </div>
+</div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -401,6 +438,7 @@ function loadAll(){
     if(r[0].error){ el('rows').innerHTML='<tr><td colspan="11" class="empty">読み込みに失敗しました：'+esc(r[0].error.message)+'</td></tr>'; return; }
     APPS=r[0].data||[]; QS=(r[1].data)||[];
     buildYears(); render();
+    if(!loadAll._cal){ loadAll._cal=1; calSilentCheck(); }
     if(el('pgQuestions').style.display!=='none') renderQuestions();
     var id=new URLSearchParams(location.search).get('id'); if(id && !cur){ var a=APPS.find(function(x){return x.id===id;}); if(a) openApplicant(a.id); }
   });
@@ -461,7 +499,7 @@ function render(){
     var time=a.interview_time?' '+esc(a.interview_time):'';
     return '<tr class="'+(a.interview_date===t?'today-row':'')+'" onclick="openApplicant(\''+a.id+'\')">'+
       '<td style="white-space:nowrap;">'+(a.interview_date?esc(fmtDate(a.interview_date))+time:'<span class="sub">未定</span>')+(a.interview_date===t?' <span class="badge" style="background:#f6ad55;color:#7b341e;">今日</span>':'')+'</td>'+
-      '<td><div class="nm">'+esc(a.name)+'</div>'+(a.kana?'<div class="sub">'+esc(a.kana)+'</div>':'')+'</td>'+
+      '<td><div class="nm">'+esc(a.name)+(a.calendar_event_id?' <span title="カレンダーから登録" style="font-size:11px;">📅</span>':'')+'</div>'+(a.kana?'<div class="sub">'+esc(a.kana)+'</div>':'')+'</td>'+
       '<td>'+esc(a.kind||'')+'</td><td>'+esc(a.position||'')+'</td><td style="white-space:nowrap;">'+esc(a.stage||'')+'</td><td>'+esc(a.interviewer||'')+'</td>'+
       '<td>'+stBadge(a.status)+'</td>'+
       '<td>'+(a.evaluation?'<span class="ev ev-'+esc(a.evaluation)+'">'+esc(a.evaluation)+'</span>':'<span class="sub">—</span>')+'</td>'+
@@ -527,6 +565,8 @@ function drawSheet(){
     '<label>応募経路</label><input id="fSrc" value="'+esc(a.source)+'" placeholder="例：Indeed・紹介">'+
     '<label>電話</label><input id="fTel" value="'+esc(a.phone)+'">'+
     '<label>メール</label><input id="fMail" value="'+esc(a.email)+'">'+
+    '<label>Meet等</label><input id="fMeet" class="full" value="'+esc(a.meet_url)+'" placeholder="オンライン面接のリンク">'+
+    (a.meet_url?'<label></label><div class="full"><a href="'+esc(a.meet_url)+'" target="_blank" rel="noopener" style="font-size:12px;">🎥 オンライン面接を開く</a>'+(a.calendar_event_id?'　<span class="sub">📅 カレンダーから登録</span>':'')+'</div>':(a.calendar_event_id?'<label></label><div class="full sub">📅 カレンダーから登録</div>':''))+
     '<label>履歴書URL</label><input id="fUrl" class="full" value="'+esc(a.resume_url)+'" placeholder="Googleドライブのリンクなど">'+
     (a.resume_url?'<label></label><div class="full"><a href="'+esc(a.resume_url)+'" target="_blank" rel="noopener" style="font-size:12px;">📎 履歴書を開く</a></div>':'')+
     '<label>総合コメント</label><textarea id="fCom" class="full" placeholder="人物の印象・合否の理由・次回確認したいことなど">'+esc(a.comment)+'</textarea>'+
@@ -567,7 +607,7 @@ function readForm(){
   var g=function(id){ var n=el(id); return n?n.value.trim():''; };
   cur.name=g('fName'); cur.kana=g('fKana'); cur.kind=g('fKindE'); cur.position=g('fPos'); cur.interview_date=g('fDate')||null; cur.interview_time=g('fTime');
   cur.stage=g('fStage'); cur.interviewer=g('fInt'); cur.status=g('fSt'); cur.evaluation=g('fEv'); cur.available_date=g('fAvail'); cur.source=g('fSrc');
-  cur.phone=g('fTel'); cur.email=g('fMail'); cur.resume_url=g('fUrl'); cur.comment=el('fCom').value;
+  cur.phone=g('fTel'); cur.email=g('fMail'); cur.resume_url=g('fUrl'); cur.meet_url=g('fMeet'); cur.comment=el('fCom').value;
 }
 function ansIn(t){ var i=+t.dataset.i; cur.answers[i].answer=t.value; el('qa'+i).classList.toggle('filled',!!t.value.trim()); autoGrow(t); setDirty(); }
 function exIn(t){ cur.extra[+t.dataset.j][t.dataset.k]=t.value; if(t.tagName==='TEXTAREA') autoGrow(t); setDirty(); }
@@ -591,7 +631,7 @@ function saveApplicant(){
   if(!cur.name){ alert('氏名を入力してください'); el('fName').focus(); return; }
   var row={ name:cur.name, kana:cur.kana, kind:cur.kind, position:cur.position, source:cur.source, phone:cur.phone, email:cur.email,
     interview_date:cur.interview_date||null, interview_time:cur.interview_time, stage:cur.stage, interviewer:cur.interviewer, status:cur.status,
-    evaluation:cur.evaluation||null, available_date:cur.available_date, resume_url:cur.resume_url, template:cur.template,
+    evaluation:cur.evaluation||null, available_date:cur.available_date, resume_url:cur.resume_url, meet_url:cur.meet_url, template:cur.template,
     answers:cur.answers, extra:cur.extra.filter(function(x){return (x.label||'').trim()||(x.answer||'').trim();}), comment:cur.comment, updated_at:new Date().toISOString() };
   var p = cur.id ? _sb.from('mensetsu_applicants').update(row).eq('id',cur.id).select().single()
                  : _sb.from('mensetsu_applicants').insert(Object.assign(row,{created_by:me})).select().single();
@@ -693,6 +733,132 @@ function saveQuestions(){
     QDEL=[]; toast('質問テンプレを保存しました');
     _sb.from('mensetsu_questions').select('*').order('template').order('sort').then(function(r){ if(!r.error){ QS=r.data; renderQuestions(); } });
   });
+}
+
+/* ---------- Googleカレンダー取込 ---------- */
+var CAL={url:'',tok:''}, CAL_EVENTS=[], CAL_SEL={};
+function calSettings(){
+  if(calSettings._p) return calSettings._p;
+  calSettings._p=_sb.from('mensetsu_settings').select('key,value').in('key',['cal_gas_url','cal_token']).then(function(r){
+    (r.data||[]).forEach(function(x){ if(x.key==='cal_gas_url') CAL.url=x.value||''; if(x.key==='cal_token') CAL.tok=x.value||''; });
+    return CAL;
+  });
+  return calSettings._p;
+}
+function jsonp(url){
+  return new Promise(function(res,rej){
+    var cb='mcal'+Date.now()+Math.floor(Math.random()*1000), sc=document.createElement('script'), t=setTimeout(function(){ cleanup(); rej(new Error('時間切れ（30秒）')); },30000);
+    function cleanup(){ clearTimeout(t); try{ delete window[cb]; }catch(e){ window[cb]=undefined; } sc.remove(); }
+    window[cb]=function(d){ cleanup(); res(d); };
+    sc.onerror=function(){ cleanup(); rej(new Error('つながりませんでした（URL・デプロイの設定を確認してください）')); };
+    sc.src=url+(url.indexOf('?')>=0?'&':'?')+'callback='+cb; document.body.appendChild(sc);
+  });
+}
+function fetchCal(){
+  var past=(el('calPast')||{}).value||14, days=(el('calDays')||{}).value||60;
+  return jsonp(CAL.url+'?token='+encodeURIComponent(CAL.tok)+'&past='+past+'&days='+days).then(function(d){
+    if(!d||!d.ok) throw new Error((d&&d.error)||'読み込めませんでした');
+    return d.events||[];
+  });
+}
+var STAGE_MAP=[[/最終/,'最終面接'],[/二次|2次/,'二次面接'],[/一次|1次/,'一次面接'],[/面談/,'カジュアル面談']];
+function parseCalTitle(t){
+  t=String(t||'').replace(/[【】\[\]（）()]/g,' ').trim();
+  var stage='一次面接'; STAGE_MAP.some(function(m){ if(m[0].test(t)){ stage=m[1]; return true; } return false; });
+  var kind=/パート/.test(t)?'パート':/アルバイト|バイト/.test(t)?'アルバイト':'正社員';
+  var name=t;
+  var m=t.match(/^(.*?)(?:様|さま|さん|氏|殿)/); if(m && m[1].trim()) name=m[1];
+  name=name.replace(/(一次|二次|最終|1次|2次)?(面接|面談)|中途採用|採用|パート|アルバイト|オンライン|対面|Zoom|Meet/gi,'').replace(/[\s　:：・\-]+$/,'').replace(/^[\s　:：・\-]+/,'').trim();
+  return {name:name||t, stage:stage, kind:kind};
+}
+function dpart(iso){ var d=new Date(iso); return {date:d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'), time:String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')}; }
+function guestNames(ev){ return (ev.guests||[]).filter(function(g){ return !/^mail@/.test(g) && /gyosei-cambo\.com$/.test(g); }).map(function(g){ return g.split('@')[0]; }).join('・'); }
+function matchApp(ev,p,dp){
+  var a=APPS.find(function(x){ return x.calendar_event_id===ev.id; });
+  if(a) return {app:a, how:'id'};
+  a=APPS.find(function(x){ return x.interview_date===dp.date && x.name && p.name && (x.name.replace(/\s/g,'')===p.name.replace(/\s/g,'')); });
+  return a?{app:a, how:'name'}:null;
+}
+function openCal(){ el('calModal').classList.add('on'); calSettings().then(function(){ el('calUrl').value=CAL.url; el('calTok').value=CAL.tok; if(!CAL.url||!CAL.tok){ el('calSet').style.display='block'; el('calMsg').innerHTML='最初に「⚙ 設定」で、Apps Script の URL と合言葉を入れてください。'; el('calList').innerHTML=''; return; } loadCal(); }); }
+function closeCal(){ el('calModal').classList.remove('on'); }
+function toggleCalSet(){ var b=el('calSet'); b.style.display=b.style.display==='none'?'block':'none'; }
+function saveCalSet(){
+  var u=el('calUrl').value.trim(), t=el('calTok').value.trim();
+  if(!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(u)){ alert('URLは https://script.google.com/macros/s/……/exec の形で入れてください'); return; }
+  if(!t){ alert('合言葉を入れてください'); return; }
+  var now=new Date().toISOString();
+  _sb.from('mensetsu_settings').upsert([{key:'cal_gas_url',value:u,updated_at:now},{key:'cal_token',value:t,updated_at:now}]).then(function(r){
+    if(r.error){ alert('保存できませんでした：'+r.error.message); return; }
+    CAL.url=u; CAL.tok=t; el('calSet').style.display='none'; toast('設定を保存しました'); loadCal(true);
+  });
+}
+function loadCal(){
+  el('calMsg').textContent='カレンダーを読み込み中…'; el('calList').innerHTML='';
+  fetchCal().then(function(evs){
+    CAL_EVENTS=evs; CAL_SEL={}; drawCal(); updateCalBadge();
+  }).catch(function(e){ el('calMsg').innerHTML='<span style="color:#c53030;">⚠ '+esc(e.message)+'</span>'; el('calSet').style.display='block'; });
+}
+function calRows(){
+  var t=todayStr();
+  return CAL_EVENTS.map(function(ev){
+    var p=parseCalTitle(ev.title), dp=dpart(ev.start), m=matchApp(ev,p,dp);
+    var changed=m && m.how==='id' && (m.app.interview_date!==dp.date || (m.app.interview_time||'').slice(0,5)!==dp.time);
+    return {ev:ev,p:p,dp:dp,m:m,changed:changed,past:dp.date<t};
+  });
+}
+function drawCal(){
+  var rows=calRows(), nNew=0;
+  if(!rows.length){ el('calMsg').textContent='期間内に「面接」「面談」を含む予定はありませんでした。'; el('calList').innerHTML=''; el('calSelCnt').textContent=''; return; }
+  var h='<div class="cal-row" style="font-weight:700;color:#718096;font-size:11.5px;"><span></span><span>日時</span><span>カレンダーの予定 → 氏名</span><span>面接・区分</span><span>状態</span></div>';
+  rows.forEach(function(r,i){
+    var can=!r.m || r.changed;
+    if(!r.m && !r.past){ nNew++; if(CAL_SEL[i]===undefined) CAL_SEL[i]=true; }
+    if(r.changed && CAL_SEL[i]===undefined) CAL_SEL[i]=true;
+    var st=!r.m?(r.past?'<span class="badge" style="background:#edf2f7;color:#4a5568;">未登録（過去）</span>':'<span class="badge" style="background:#fff5f5;color:#c53030;">未登録</span>')
+      : r.changed?'<span class="badge" style="background:#fffaf0;color:#c05621;">日時が変更</span>'
+      : '<span class="badge" style="background:#f0fff4;color:#276749;">登録済</span>';
+    h+='<div class="cal-row'+(can?'':' done')+'">'+
+      '<span>'+(can?'<input type="checkbox" '+(CAL_SEL[i]?'checked':'')+' onchange="CAL_SEL['+i+']=this.checked;calCnt()">':'✓')+'</span>'+
+      '<span>'+esc(fmtDate(r.dp.date))+'<div class="t">'+esc(r.dp.time)+'〜'+esc(dpart(r.ev.end).time)+'</div></span>'+
+      '<span><div class="t">'+esc(r.ev.title)+(r.ev.meet?' 🎥':'')+'</div>'+
+        (!r.m?'<input type="text" id="calNm'+i+'" value="'+esc(r.p.name)+'" title="登録する氏名（直せます）">':'<div class="nm" style="cursor:pointer;color:#2b6cb0;" onclick="closeCal();openApplicant(\''+r.m.app.id+'\')">'+esc(r.m.app.name)+' さん ›</div>')+'</span>'+
+      '<span>'+(!r.m?'<select id="calSt'+i+'">'+opt(STAGES,r.p.stage)+'</select><select id="calKd'+i+'" style="margin-top:3px;">'+opt(KINDS,r.p.kind)+'</select>':'<span class="sub">'+esc(r.m.app.stage||'')+'</span>')+'</span>'+
+      '<span>'+st+(r.changed?'<div class="t">登録：'+esc(r.m.app.interview_date||'')+' '+esc(r.m.app.interview_time||'')+'</div>':'')+'</span></div>';
+  });
+  el('calList').innerHTML=h;
+  el('calMsg').innerHTML='「面接」「面談」を含む予定 '+rows.length+'件（新しい未登録 <b style="color:#c53030;">'+nNew+'件</b>）。氏名は予定のタイトルから読み取っています。違っていたら直してから登録してください。';
+  calCnt();
+}
+function calCnt(){ var n=Object.keys(CAL_SEL).filter(function(k){return CAL_SEL[k];}).length; el('calSelCnt').textContent=n?n+'件 選択中':''; }
+function importCal(){
+  var rows=calRows(), ins=[], ups=[];
+  rows.forEach(function(r,i){
+    if(!CAL_SEL[i]) return;
+    if(!r.m){
+      var nm=(el('calNm'+i)||{}).value||r.p.name; nm=nm.trim(); if(!nm) return;
+      var st=(el('calSt'+i)||{}).value||r.p.stage, kd=(el('calKd'+i)||{}).value||r.p.kind;
+      var tpl=templates()[0];
+      ins.push({name:nm, kind:kd, stage:st, status:st==='一次面接'||st==='カジュアル面談'?'面接予定':(st==='二次面接'?'二次面接予定':'最終面接予定'),
+        interview_date:r.dp.date, interview_time:r.dp.time, interviewer:guestNames(r.ev), meet_url:r.ev.meet||'',
+        calendar_event_id:r.ev.id, template:tpl, answers:answersFromTemplate(tpl), extra:[], created_by:me+'（カレンダー取込）'});
+    } else if(r.changed){
+      ups.push(_sb.from('mensetsu_applicants').update({interview_date:r.dp.date, interview_time:r.dp.time, meet_url:r.m.app.meet_url||r.ev.meet||'', updated_at:new Date().toISOString()}).eq('id',r.m.app.id));
+    }
+  });
+  if(!ins.length && !ups.length){ alert('登録する予定が選ばれていません'); return; }
+  var jobs=ups.slice(); if(ins.length) jobs.push(_sb.from('mensetsu_applicants').insert(ins));
+  Promise.all(jobs).then(function(rs){
+    var err=rs.find(function(r){return r.error;}); if(err){ alert('登録できませんでした：'+err.error.message); return; }
+    toast((ins.length?ins.length+'件 登録':'')+(ins.length&&ups.length?'・':'')+(ups.length?ups.length+'件 日時を更新':'')+'しました');
+    loadAll().then(function(){ CAL_SEL={}; drawCal(); updateCalBadge(); });
+  });
+}
+function updateCalBadge(){
+  var n=calRows().filter(function(r){ return (!r.m && !r.past) || r.changed; }).length;
+  [['navCal',''],['tbCal','']].forEach(function(x){ var b=el(x[0]); if(!b) return; b.textContent=n; b.style.display=n?'':'none'; });
+}
+function calSilentCheck(){
+  calSettings().then(function(){ if(!CAL.url||!CAL.tok) return; return fetchCal().then(function(evs){ CAL_EVENTS=evs; updateCalBadge(); }); }).catch(function(e){ console.warn('[カレンダー]',e); });
 }
 
 boot();
