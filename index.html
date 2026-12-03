@@ -7439,7 +7439,7 @@ try{
   window.addEventListener('unhandledrejection', function(ev){ __ofErr(ev && ev.reason, 'promise'); });
 }catch(_){}
 // ===== /エラー記録 =====
-var OFUSA_VERSION = 'ver.20261203.10';
+var OFUSA_VERSION = 'ver.20261203.11';
 var TOKUREI_CARD_DAYS = 21;   // ver.20261029.08: 期限の「⚖️ 特例期限」のカードと一覧に出す日数はここだけ（14日 → 21日）。起動直後にカードを描くので上に置く
 
 // ver.20260909.01: 「許可された在留期間」の選択肢（1ヶ月刻み・1ヶ月〜5年）＋その他。O-Link新規案件依頼の「現在の在留期間」と値の形式を統一し、intake流し込み値（例：1年6ヶ月）がそのまま一致・表示されるようにする
@@ -10867,6 +10867,7 @@ function _bnavSlotPick(){
   document.body.appendChild(ov);
 }
 var WHATS_NEW = [
+  { version:'ver.20261203.11', date:'2026-12-03', notify:true, part:false, items:['📝 押印リンクを作ったとき、協力確認書が未確認の市区町村があれば「<b>確認＋押印</b>」（ふだんはこちら）／「<b>押印だけにする</b>」を選べるようにしました','すでに確認日が入っている案件は「✅ 協力確認書は確認済みです」、更新の案件・聞かない登録支援機関の案件は「押印だけ」と、わけが出るようにしました'] },
   { version:'ver.20261203.10', date:'2026-12-03', notify:true, part:true, items:['👔 臨時 就業先セットづくり：社員は<b>［▾ ここで選ぶ］で雇用条件セットをまとめて選べる</b>ようにしました（選んで［💾 まとめて保存］。同じ書き方のものは1つ選ぶと空いているものにも入ります）','📂 会社の行に<b>［📂 ドライブ］</b>：会社のフォルダがすぐ開きます','✉️ 勤務地一覧が見つからないときは<b>［✉️ 依頼文］</b>：登録支援機関に頼む文をコピーして、送ったら「依頼済み（日付）」が付きます']},
   { version:'ver.20261203.09', date:'2026-12-03', notify:true, part:false, items:['📝 <b>押印リンクで協力確認書の確認もお願いできるようにしました</b>。確認日が入っていない市区町村がある案件だけ、押印の依頼文の「押印書類」のURLが<b>協力確認書の確認ページ</b>に替わります（企業はそこで確認日を入れてから押印書類を開きます）。入れた確認日は案シスに自動で入ります','聞かない登録支援機関（アイデム・JAM など）の案件、更新の案件、確認日がそろっている案件は、今までどおりの依頼文です','依頼文は［🏢 依頼文コピー］／［📋 送付文ごとコピー］でコピーしてください（コピーした日が「送った日」として残ります）'] },
   { version:'ver.20261203.08', date:'2026-12-03', notify:true, part:true, items:['🏢 臨時 就業先セットづくり：<b>登録支援機関のボタン</b>を並べました（押すとその機関だけ。「のこり／全部」と社員の番の数つき）','＋ 同じ会社で就業先セットがもう1つ要るとき（エリア別など）は<b>［＋ 2つ目を作る］</b>。確認のあとでも作れます（作ったものは仮になり、また社員の確認になります）','👤 会社の行の<b>対応者の名前（丸）は、押すと外せます</b>（本人か管理者）']},
@@ -155365,9 +155366,9 @@ function _kyOshiinPrep(o){
   var p=(async function(){
     try{
       if(!_kyAnnaiDbOk()) return null;
-      if(!ids.some(function(id){ return !!_kyAnnaiCase(id); })) return null;   // 画面に無い案件（読み込んでいない）は聞かない＝ 押印書類のURLのまま
+      if(!ids.some(function(id){ return !!_kyAnnaiCase(id); })) return {none:true, why:{kind:'unknown', text:'案件の情報が読み込めないため、協力確認書の確認はつけていません'}};   // 画面に無い案件は聞かない＝ 押印書類のURLのまま
       var ctx=await _kyAnnaiCtx('cases', ids);
-      if(!ctx.need) return null;
+      if(!ctx.need) return {none:true, why:await _kyOshiinWhy(ids)};   // ver.20261203.11: 聞かないわけ（確認済み／更新／聞かない登録支援機関／就業先セット未登録）を結果画面に出す
       // 同じ案件の「確認だけ」の行（未回答）の中身（市区町村の案内）を使う
       var old={};
       try{
@@ -155395,6 +155396,38 @@ function _kyOshiinPrep(o){
   window._kyOshiinWait[o.url]=p;
   return p;
 }
+// ver.20261203.11: 確認をつけないわけ（結果画面に出す）。kind：done＝確認済み／renew＝更新だけ／noask＝聞かない登録支援機関／noset＝就業先セット未登録／unknown＝就業先が分からない
+async function _kyOshiinWhy(ids){
+  var cs=(ids||[]).map(_kyAnnaiCase).filter(Boolean);
+  if(!cs.length) return {kind:'unknown', text:'案件の情報が読み込めないため、協力確認書の確認はつけていません'};
+  var na={}; try{ na=await _kyNoAskOrgs(); }catch(e){ na={}; }
+  var hen=cs.filter(function(c){ return /^(変更|認定)/.test(String(c.appType||'').trim()); });
+  if(!hen.length) return {kind:'renew', text:'更新の案件のため、協力確認書の確認はありません'};
+  var ask=hen.filter(function(c){ return !(c.org && na[c.org]); });
+  if(!ask.length) return {kind:'noask', text:'「'+(hen[0].org||'')+'」は協力確認書を聞かない登録支援機関のため、確認はありません'};
+  var R=_kyAnnaiCities(ask, {});
+  var ns=ask.map(function(c){ return _kyAnnaiNoSetOf(c, na); }).filter(Boolean);
+  if(!R.cities.length){
+    if(ns.length) return {kind:'noset', text:KY_NOSET_MSG, noSet:ns[0]};
+    return {kind:'unknown', text:'雇用条件セットが選ばれていない（就業先が分からない）ため、協力確認書の確認はつけていません'};
+  }
+  var co=R.co, done=R.cities.filter(function(x){ return x.kind!=='home'; }).map(function(x){
+    var d=''; try{ var a=_kyoDateOf(co, 'hp', x.city)||'', b=(typeof _kyoOffCityHp==='function' ? (_kyoOffCityHp(co, x.city)||'') : ''); d=(b>a)?b:a; }catch(e){ d=''; }
+    return {city:x.city, date:d};
+  });
+  return {kind:'done', text:'協力確認書は確認済みです', cities:done, noSet:ns[0]||null};
+}
+function _kyOshiinNoneHtml(R){
+  var w=(R && R.why)||{}, box='font-size:11px;border-radius:7px;padding:6px 10px;margin:0 0 10px;line-height:1.6;';
+  if(w.kind==='done') return '<div style="'+box+'background:#f0fdf4;border:1px solid #bbf7d0;color:#166534;"><b style="font-size:12px;">✅ 協力確認書は確認済みです</b>'
+    +((w.cities||[]).length ? '（'+w.cities.map(function(x){ return _kyAnnaiE(x.city)+(x.date?(' '+_kyAnnaiE(_kyAnnaiMd(x.date))):''); }).join('・')+'）' : '')
+    +'<div style="color:#475569;">依頼文は押印だけです（確認のお願いは入れていません）。</div></div>';
+  if(w.kind==='noset') return '<div style="'+box+'background:#fef2f2;border:1px solid #fca5a5;color:#b91c1c;"><b style="font-size:12px;">⚠️ '+_kyAnnaiE(KY_NOSET_MSG)+'</b>'
+    +(w.noSet ? ' <button type="button" onclick="editEmpSet(\''+_kyAnnaiE(_kyAnnaiJs(w.noSet.coId))+'\','+w.noSet.idx+')" style="font-size:10.5px;font-weight:800;padding:2px 8px;background:#fff;color:#b91c1c;border:1px solid #fca5a5;border-radius:6px;cursor:pointer;">📎 雇用条件セットを開く</button>' : '')
+    +'<div style="color:#475569;">依頼文は押印だけです。就業先セットを選んでから押印リンクを作り直すと、確認もお願いできます。</div></div>';
+  if(!w.text) return '';
+  return '<div style="'+box+'background:#f8fafc;border:1px solid #e2e8f0;color:#475569;"><b style="font-size:12px;">押印だけ</b>　'+_kyAnnaiE(w.text)+'</div>';
+}
 // 依頼文の差し替え（何度通しても同じ）。「■ 押印書類\n<URL>」→「■ 協力確認書のご確認・押印書類\n<確認ページ>」＋ 冒頭のお願いの下に KY_OSHIIN_LEAD
 function _kyOshiinText(text, url, R){
   text=String(text==null?'':text);
@@ -155411,10 +155444,21 @@ function _kyOshiinText(text, url, R){
   }
   return text;
 }
-function _kyOshiinApply(text, url){ return _kyOshiinText(text, url, (window._kyOshiinRows||{})[url]); }
+// ver.20261203.11: 確認をつけない（押印リンクだけ）にしたときは、元の依頼文に戻す（何度通しても同じ）
+function _kyOshiinPlain(text, url, R){
+  text=String(text==null?'':text);
+  if(!R || !R.row || !R.row.token || !url) return text;
+  var ku=_kyAnnaiUrl(R.row.token), a=KY_OSHIIN_HEAD+'\n'+ku;
+  if(text.indexOf(a)>=0) text=text.split(a).join('■ 押印書類\n'+url);
+  if(text.indexOf(KY_OSHIIN_LEAD)>=0) text=text.split(KY_OSHIIN_LEAD).join('');
+  return text;
+}
+function _kyOshiinApply(text, url){ var R=(window._kyOshiinRows||{})[url]; return (R && R.off) ? _kyOshiinPlain(text, url, R) : _kyOshiinText(text, url, R); }
 // 依頼文をコピーした（＝送る）とき
-async function _kyOshiinCopied(url){
-  var R=(window._kyOshiinRows||{})[url]; if(!R || !R.row || !R.row.id || R.sentDone) return;
+async function _kyOshiinCopied(url, opt){
+  var R=(window._kyOshiinRows||{})[url]; if(!R || !R.row || !R.row.id || R.off) return;   // 押印リンクだけにしたときは何もしない
+  if(opt && opt.auto){ if(!R.sentDone) R.autoCopied=true; } else R.autoCopied=false;   // 画面を開いたときの自動コピーか、ボタンで押したか
+  if(R.sentDone) return;
   R.sentDone=true;
   try{
     var now=new Date().toISOString();
@@ -155425,20 +155469,71 @@ async function _kyOshiinCopied(url){
     if(ids.length){
       var ex=await _sb.from('oshiin_uploads').select('id,case_ids,oshiin_url').overlaps('case_ids', ids).eq('void', false).is('kyoryoku_ack_at', null).limit(50);
       var vids=((ex && ex.data)||[]).filter(function(r){ return r.id!==R.row.id && !String(r.oshiin_url||'').trim() && (r.case_ids||[]).length && (r.case_ids||[]).every(function(x){ return ids.indexOf(String(x))>=0; }); }).map(function(r){ return r.id; });
-      if(vids.length){ var v=await _sb.from('oshiin_uploads').update({void:true}).in('id', vids); if(v && v.error) console.warn('[協力確認書] 確認だけの行を止められませんでした', v.error); }
+      if(vids.length){ var v=await _sb.from('oshiin_uploads').update({void:true}).in('id', vids); if(v && v.error) console.warn('[協力確認書] 確認だけの行を止められませんでした', v.error); else R.voided=vids; }
     }
     try{ _caseEv(ids, 'kyoryoku_annai_sent', '押印リンク（協力確認書の確認つき）の依頼文をコピー'); }catch(e){window.__ofErr&&__ofErr(e)}
     window._kyAnnaiNeedCache={};
   }catch(e){ R.sentDone=false; console.warn('[協力確認書] 送った記録', e); }
 }
-// 結果画面の「協力確認書」の1行（準備中／つけた／不要）
-function _kyOshiinStatusHtml(st, R){
-  var box='font-size:11px;border-radius:7px;padding:6px 10px;margin:0 0 10px;line-height:1.6;';
+// 結果画面の「協力確認書」の1行（準備中／つけた／つけない）。which＝'s'（1人ずつ）／'b'（まとめて）
+//   ver.20261203.11:「確認＋押印」（既定）／「押印だけにする」を選ぶ（_kyOshiinSetOff の1箇所）。聞かないときのわけは _kyOshiinNoneHtml（確認済み・更新・聞かない機関・就業先セット未登録）
+function _kyOshiinStatusHtml(st, R, url, which){
+  var box='font-size:11px;border-radius:7px;padding:7px 10px;margin:0 0 10px;line-height:1.6;';
   if(st==='wait') return '<div style="'+box+'background:#f8fafc;border:1px solid #e2e8f0;color:#64748b;">⏳ 協力確認書の確認をつけるか調べています…（終わるまで依頼文のコピーはお待ちください）</div>';
-  if(st==='on' && R && R.row) return '<div style="'+box+'background:#fffbeb;border:1px solid #fde68a;color:#92400e;">📝 依頼文の押印書類のURLを、<b>協力確認書の確認ページ</b>に差し替えました（未確認：'
-    +(R.needCities||[]).map(function(c){ return _kyAnnaiE(c); }).join('、')+'）。企業は確認日を入れてから押印書類を開きます。'
-    +' <a href="'+_kyAnnaiE(_kyAnnaiUrl(R.row.token))+'" target="_blank" rel="noopener" style="font-weight:800;color:#2563eb;text-decoration:none;">👁 確認ページ</a></div>';
-  return '';
+  if(st!=='on' || !R || !R.row) return '';
+  var on=!R.off, nm='kyOshMode_'+(which||'s'), uj=_kyAnnaiE(_kyAnnaiJs(url||'')), wj=(which||'s');
+  var rd=function(v, label, sub){
+    var cur=(v==='both')===on;
+    return '<label style="display:flex;align-items:flex-start;gap:6px;padding:5px 8px;border-radius:7px;cursor:pointer;border:1.5px solid '+(cur?(v==='both'?'#f59e0b':'#64748b'):'#e2e8f0')+';background:'+(cur?(v==='both'?'#fff':'#f8fafc'):'#fff')+';flex:1;min-width:200px;">'
+      +'<input type="radio" name="'+nm+'"'+(cur?' checked':'')+' onchange="_kyOshiinSetOff(\''+uj+'\',\''+wj+'\','+(v==='both'?'false':'true')+')" style="margin-top:2px;">'
+      +'<span><b style="font-size:12px;color:#1e293b;">'+label+'</b><br><span style="font-size:10.5px;color:#64748b;">'+sub+'</span></span></label>';
+  };
+  return '<div style="'+box+'background:'+(on?'#fffbeb':'#f8fafc')+';border:1px solid '+(on?'#fde68a':'#cbd5e1')+';color:#92400e;">'
+    +'<div style="font-size:12px;font-weight:800;margin-bottom:5px;">📝 協力確認書が未確認の市区町村があります（'+(R.needCities||[]).map(function(c){ return _kyAnnaiE(c); }).join('、')+'）'
+    +' <a href="'+_kyAnnaiE(_kyAnnaiUrl(R.row.token))+'" target="_blank" rel="noopener" style="font-size:11px;font-weight:800;color:#2563eb;text-decoration:none;">👁 確認ページ</a></div>'
+    +'<div style="display:flex;gap:6px;flex-wrap:wrap;">'
+    +rd('both','確認＋押印（ふだんはこちら）','依頼文の押印書類のURLが確認ページに替わります。企業は確認日を入れてから押印書類を開きます')
+    +rd('only','押印だけにする','協力確認書の確認はお願いしません（依頼文は押印書類のURLだけ）')
+    +'</div></div>';
+}
+// 押印リンクだけにする／確認をつけ直す。依頼文・URLのコピー・状態の行をそろえ、つけないあいだは行を止める（void。未回答の一覧に出さない）
+async function _kyOshiinSetOff(url, which, off){
+  var R=(window._kyOshiinRows||{})[url]; if(!R || !R.row) return;
+  if(off && R.sentDone && !R.autoCopied && !confirm('この依頼文はもうコピーしています（協力確認書の確認つき）。\n外すと、そのとき送った確認ページは開けなくなります。押印リンクだけにしますか？')){ _kyOshiinPaint(url, which); return; }
+  R.off=!!off;
+  if(off) R.sentDone=false;
+  try{
+    var u=await _sb.from('oshiin_uploads').update({void:!!off}).eq('id', R.row.id);
+    if(u && u.error) throw u.error;
+    if(off && R.voided && R.voided.length){   // コピーしたときに止めた「確認だけ」のリンクは元に戻す（そちらで聞けるように）
+      var rv=await _sb.from('oshiin_uploads').update({void:false}).in('id', R.voided); if(!(rv && rv.error)) R.voided=[];
+    }
+    try{ _caseEv(R.row.case_ids||[], off?'kyoryoku_oshiin_off':'kyoryoku_oshiin_on', off?'押印リンクを協力確認書の確認なし（押印だけ）にしました':'押印リンクに協力確認書の確認をつけ直しました'); }catch(e){window.__ofErr&&__ofErr(e)}
+  }catch(e){ console.warn('[協力確認書] 押印だけにする', e); }
+  _kyOshiinPaint(url, which);
+  showToast(off ? '依頼文を押印リンクだけにしました（協力確認書の確認なし）' : '依頼文に協力確認書の確認をつけました', 3500);
+}
+// 結果画面（1人ずつ＝'s'／まとめて＝'b'）の依頼文・URL・状態の行を、いまの状態にそろえる
+function _kyOshiinPaint(url, which){
+  var R=(window._kyOshiinRows||{})[url];
+  var on=!!(R && R.row && !R.off), ku=(R && R.row) ? _kyAnnaiUrl(R.row.token) : '';
+  if(which==='b'){
+    var ta=document.getElementById('_obrText'); if(ta) ta.value=_kyOshiinApply(ta.value, url);
+    var st=document.getElementById('_kyOshStB'); if(st) st.innerHTML=R ? _kyOshiinStatusHtml('on', R, url, 'b') : '';
+    var ui=document.getElementById('_obrUrl'), ul=document.getElementById('_obrUrlLbl');
+    if(ui) ui.value=on ? ku : url;
+    if(ul) ul.textContent=on ? '協力確認書の確認ページのURL（押印書類はその先で開きます）' : '押印書類URL';
+    return;
+  }
+  if(window._oshiinLastUrl===url) window._oshiinLinksText=_kyOshiinApply(window._oshiinLinksText, url);
+  var st2=document.getElementById('_kyOshSt'); if(st2) st2.innerHTML=R ? _kyOshiinStatusHtml('on', R, url, 's') : '';
+  var ub=document.getElementById('_oshiinUrlCopyBtn');   // URLだけコピーするときも、確認をつけているあいだは確認ページ（押印書類はその先で開く）
+  if(ub){
+    var cu=on ? ku : url;
+    ub.innerHTML=on ? '📋 確認ページのURL' : '📋 コピー';
+    ub.title=on ? '協力確認書の確認ページのURLをコピーします（押印書類はその先で開きます）' : '押印書類のURLをコピーします';
+    ub.onclick=function(){ navigator.clipboard.writeText(cu).then(function(){ showToast(on ? '📋 確認ページのURLをコピーしました' : '📋 リンクをコピーしました'); }).catch(function(){ prompt('コピーしてください', cu); }); };
+  }
 }
 function _kyOshiinBtnLock(btn, on){
   if(!btn) return;
@@ -180051,16 +180146,11 @@ function _oshiinBulkShowResult(url, items, company, isK, expAt, pageCount){
     _kyOshiinBtnLock(document.getElementById('_obrCopyBtn'), true);
     _kyOshiinPrep({url:url, caseIds:window._obrIds.slice(), company:company||'', expiresAt:expAt, persons:items.map(function(it){ return {name:it.name||'', case_id:it.caseId||''}; })}).then(function(R){
       var ta2=document.getElementById('_obrText');
-      if(ta2 && R) ta2.value=_kyOshiinText(ta2.value, url, R);
-      var st=document.getElementById('_kyOshStB'); if(st) st.innerHTML=R ? _kyOshiinStatusHtml('on', R) : '';
-      if(R && R.row){   // URLだけコピーするときも、企業に渡すのは確認ページ（押印書類はその先で開く）
-        var ui=document.getElementById('_obrUrl'), ul=document.getElementById('_obrUrlLbl');
-        if(ui) ui.value=_kyAnnaiUrl(R.row.token);
-        if(ul) ul.textContent='協力確認書の確認ページのURL（押印書類はその先で開きます）';
-      }
+      if(R && R.row) _kyOshiinPaint(url, 'b');
+      else { var st=document.getElementById('_kyOshStB'); if(st) st.innerHTML=R ? _kyOshiinNoneHtml(R) : ''; }
       _kyOshiinBtnLock(document.getElementById('_obrCopyBtn'), false);
       var t2=ta2 ? ta2.value : text;
-      try{ navigator.clipboard.writeText(t2).then(function(){ showToast('📋 送付文をコピーしました（URL入り）'); try{ _caseEvOshiinBulk(); }catch(e){window.__ofErr&&__ofErr(e)} if(R) _kyOshiinCopied(url); }).catch(function(){ showToast('［📋 送付文ごとコピー］でコピーしてください'); }); }catch(e){window.__ofErr&&__ofErr(e)}
+      try{ navigator.clipboard.writeText(t2).then(function(){ showToast('📋 送付文をコピーしました（URL入り）'); try{ _caseEvOshiinBulk(); }catch(e){window.__ofErr&&__ofErr(e)} if(R) _kyOshiinCopied(url, {auto:true}); }).catch(function(){ showToast('［📋 送付文ごとコピー］でコピーしてください'); }); }catch(e){window.__ofErr&&__ofErr(e)}
     });
     return;
   }
@@ -180093,10 +180183,8 @@ function _oshiinShowResult(url, pageList, isKensetsu){
     if(_kst) _kst.innerHTML=_kyOshiinStatusHtml('wait');
     _kyOshiinBtnLock(_kb, true);
     _kyOshiinPrep({url:url, caseIds:[ctx.caseId], company:ctx.company||'', persons:[{name:ctx.applicant||'', case_id:ctx.caseId}]}).then(function(R){
-      if(window._oshiinLastUrl===url) window._oshiinLinksText=_kyOshiinText(window._oshiinLinksText, url, R);
-      var st=document.getElementById('_kyOshSt'); if(st) st.innerHTML=R ? _kyOshiinStatusHtml('on', R) : '';
-      var ub=document.getElementById('_oshiinUrlCopyBtn');   // URLだけコピーするときも、企業に渡すのは確認ページ（押印書類はその先で開く）
-      if(ub && R && R.row){ var ku=_kyAnnaiUrl(R.row.token); ub.innerHTML='📋 確認ページのURL'; ub.title='協力確認書の確認ページのURLをコピーします（押印書類はその先で開きます）'; ub.onclick=function(){ navigator.clipboard.writeText(ku).then(function(){ showToast('📋 確認ページのURLをコピーしました'); }).catch(function(){ prompt('コピーしてください', ku); }); }; }
+      if(R && R.row) _kyOshiinPaint(url, 's');
+      else { var st=document.getElementById('_kyOshSt'); if(st) st.innerHTML=R ? _kyOshiinNoneHtml(R) : ''; }
       _kyOshiinBtnLock(document.getElementById('_oshiinReqCopyBtn'), false);
     });
   }
