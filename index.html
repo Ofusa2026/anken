@@ -7439,7 +7439,7 @@ try{
   window.addEventListener('unhandledrejection', function(ev){ __ofErr(ev && ev.reason, 'promise'); });
 }catch(_){}
 // ===== /エラー記録 =====
-var OFUSA_VERSION = 'ver.20261203.16';
+var OFUSA_VERSION = 'ver.20261203.17';
 var TOKUREI_CARD_DAYS = 21;   // ver.20261029.08: 期限の「⚖️ 特例期限」のカードと一覧に出す日数はここだけ（14日 → 21日）。起動直後にカードを描くので上に置く
 
 // ver.20260909.01: 「許可された在留期間」の選択肢（1ヶ月刻み・1ヶ月〜5年）＋その他。O-Link新規案件依頼の「現在の在留期間」と値の形式を統一し、intake流し込み値（例：1年6ヶ月）がそのまま一致・表示されるようにする
@@ -10867,6 +10867,7 @@ function _bnavSlotPick(){
   document.body.appendChild(ov);
 }
 var WHATS_NEW = [
+  { version:'ver.20261203.17', date:'2026-12-03', notify:true, part:false, items:['🔗 <b>自社支援の会社にO-Linkを渡せる</b>ようにしました。登録支援機関が「企業単独」の所属機関の画面に<b>［🔗 O-Link（自社支援）］</b>が出ます。押すとURLとパスワード（4桁）が出て、案内文もコピーできます。O-Linkにはその会社の自社支援の案件だけが出て、「登録支援機関」の言葉は出ません。依頼は受信トレイに「企業単独」として届きます。企業マイページとは別のURLです。'] },
   { version:'ver.20261203.16', date:'2026-12-03', notify:true, part:false, items:['💴 案件の［申請受付番号］の下に<b>支払番号</b>（支払依頼・入管の決済で使う番号）を出しました。例：福オンＥＶ26016571 → <b>967EV26016571</b>。押すとコピーできます。入管ごとの3桁（札958・仙959・東960・横961・名962・阪963・神964・高965・広966・福967）＋英字2つ＋数字8つです'] },
   { version:'ver.20261203.15', date:'2026-12-03', notify:true, part:false, items:['📋 所属機関の「テキスト生成」の送るフォームに<b>「協力確認書だけ」</b>を足しました（在留資格が特定技能・特定技能2号のとき）。選んで［生成］を押すと、雇用条件セットを選んで<b>協力確認書の確認リンク</b>を作り、企業に送る文が出ます（協力確認書タブの［✉️ 確認だけのリンクを作る］と同じです）。確認日の入っていない市区町村だけが企業に出ます','人材の案内・書類アップロードのURLは入りません。コピーして送ったら［✅ 送った］を押してください'] },
   { version:'ver.20261203.14', date:'2026-12-03', notify:true, part:false, items:['🧾 <b>中央キャリアネット・トラスト（旧Bizダイニング）・ランファー</b>の決定報告は、請求先がいつも<b>「登録支援機関 ※O-Linkより」</b>になるようにしました（手入力・案件から作るとき・一括作成も同じ）。O-Linkの新規案件依頼でも、この3社は請求先が「登録支援機関」に固定され、選び直せません'] },
@@ -87591,6 +87592,76 @@ function _genViewPassword(n){
   for(var i=0;i<n;i++) out += s.charAt(Math.floor(Math.random()*s.length));
   return out;
 }
+// ===== ver.20261203.17: 自社支援のO-Link（share.html を会社にひもづくURLで開く）=====
+//  - settings 'olink_co_token_'+token → 会社ID、'olink_co_pass_'+token → 4桁
+//  - O-Linkは olink_co_* のDB関数で、その会社の自社支援の案件（登録支援機関が 空・企業単独・自社支援・自社）だけを出す
+//  - 企業マイページ（company_view_token_）とは別のURL・別のパスワード
+var _OLCO_SELF_RE=/^(企業単独|自社支援|自社)?$/;
+function _coIsSelfSupportCo(co){
+  if(!co) return false;
+  var so=String(co.supportOrgName||'').replace(/[\s　]/g,'');
+  if(so && _OLCO_SELF_RE.test(so)) return true;
+  if(so) return false;
+  return (typeof cData!=='undefined'?cData:[]).some(function(c){ return c && c.companyId===co.id && _OLCO_SELF_RE.test(String(c.org||'').replace(/[\s　]/g,'')); });
+}
+function _olcoGenToken(coId){ return 'olco_'+String(coId).replace(/[^a-zA-Z0-9]/g,'').slice(-8)+'_'+Math.random().toString(36).slice(2,10); }
+function _olcoGenPass(){ return String(Math.floor(1000+Math.random()*9000)); }
+function issueOlinkCoUrl(coId){
+  if(!DB_READY){ showToast('⚠️ DB接続待機中です。しばらくお待ちください。'); return; }
+  var co=(typeof companies!=='undefined'?companies:[]).find(function(x){return x.id===coId;})||{id:coId,name:''};
+  _sb.from('settings').select('key,value').like('key','olink_co_token_%').eq('value',coId).then(function(r){
+    if(r.error){ showToast('⚠️ URLの取得に失敗しました：'+r.error.message); return; }
+    var token=(r.data&&r.data.length)?r.data[0].key.replace('olink_co_token_',''):'';
+    var done=function(tok,pass){ _olcoShowModal(co,tok,pass); };
+    if(token){
+      _sb.from('settings').select('value').eq('key','olink_co_pass_'+token).then(function(r2){
+        var pass=(!r2.error&&r2.data&&r2.data.length)?r2.data[0].value:'';
+        if(pass) return done(token,pass);
+        pass=_olcoGenPass();
+        _sb.from('settings').upsert({key:'olink_co_pass_'+token,value:pass},{onConflict:'key'}).then(function(r3){ if(r3.error){ showToast('⚠️ パスワードの保存に失敗しました'); return; } done(token,pass); });
+      });
+      return;
+    }
+    token=_olcoGenToken(coId); var pass=_olcoGenPass();
+    _sb.from('settings').upsert([{key:'olink_co_token_'+token,value:coId},{key:'olink_co_pass_'+token,value:pass}],{onConflict:'key'}).then(function(r4){
+      if(r4.error){ showToast('⚠️ URLの発行に失敗しました：'+r4.error.message); return; }
+      done(token,pass);
+    });
+  }).catch(function(){ showToast('⚠️ URLの取得に失敗しました。もう一度お試しください。'); });
+}
+function _olcoAnnai(co,url,pass){
+  return '【O-Link マイページのご案内】\n\n'+(co.name||'')+' ご担当者様\nいつもお世話になっております。大房行政書士法人です。\n下のURLから、申請の進み具合の確認や、新しい申請のご依頼ができます。\n\n▼ マイページ\n'+url+'\nパスワード：'+pass+'\n\n※ ブックマークしておくと便利です。ご不明点は担当者までご連絡ください。';
+}
+function _olcoShowModal(co,token,pass){
+  var url='https://ofusa2026.github.io/org-view/share.html?token='+encodeURIComponent(token);
+  window._olcoCtx={co:co,url:url,pass:pass,token:token};
+  var old=document.getElementById('olcoModal'); if(old) old.remove();
+  var m=document.createElement('div'); m.id='olcoModal'; m.setAttribute('data-modal','1');
+  m.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:10001;display:flex;align-items:center;justify-content:center;padding:16px;';
+  m.onclick=function(e){ if(e.target===m) m.remove(); };
+  var b='font-size:12px;padding:7px 14px;border-radius:7px;cursor:pointer;font-weight:700;';
+  m.innerHTML='<div style="background:#fff;border-radius:12px;max-width:560px;width:100%;overflow:hidden;box-shadow:0 10px 40px rgba(0,0,0,.25);">'
+   +'<div style="background:#0f2040;color:#fff;padding:12px 16px;font-weight:800;display:flex;align-items:center;">🔗 O-Link（自社支援）のURL<span style="margin-left:auto;cursor:pointer;font-size:18px;" onclick="document.getElementById(\'olcoModal\').remove()">×</span></div>'
+   +'<div style="padding:14px 16px;font-size:12.5px;color:#334155;line-height:1.7;">'+esc(co.name||'')+' 様に渡すO-Linkです。<br>出るのは<b>この会社の自社支援の案件だけ</b>です（登録支援機関の言葉は出ません）。企業マイページとは別のURLです。'
+   +'<div style="margin:10px 0 6px;font-family:monospace;font-size:12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;word-break:break-all;color:#1e40af;">'+esc(url)+'</div>'
+   +'<div style="margin:6px 0 12px;">🔒 パスワード <b style="font-family:monospace;font-size:15px;background:#f1f5f9;border-radius:6px;padding:2px 8px;">'+esc(pass)+'</b></div>'
+   +'<div style="display:flex;gap:8px;flex-wrap:wrap;">'
+   +'<button onclick="copyToClipboard(window._olcoCtx.url);showToast(\'URLをコピーしました\')" style="'+b+'background:#fff;color:#0f2040;border:1.5px solid #cbd5e1;">URLをコピー</button>'
+   +'<button onclick="copyToClipboard(_olcoAnnai(window._olcoCtx.co,window._olcoCtx.url,window._olcoCtx.pass));showToast(\'案内文をコピーしました\')" style="'+b+'background:#0f766e;color:#fff;border:1.5px solid #0f766e;">案内文をコピー</button>'
+   +'<button onclick="window.open(window._olcoCtx.url,\'_blank\')" style="'+b+'background:#fff;color:#0f2040;border:1.5px solid #cbd5e1;">開く ↗</button>'
+   +'<button onclick="reissueOlinkCoUrl()" style="'+b+'margin-left:auto;background:#fee2e2;color:#dc2626;border:1px solid #fecaca;">再発行</button>'
+   +'</div></div></div>';
+  document.body.appendChild(m);
+}
+function reissueOlinkCoUrl(){
+  var c=window._olcoCtx; if(!c) return;
+  if(!confirm('O-Link（自社支援）のURLを再発行します。\n今のURL・パスワードは使えなくなります。よろしいですか？')) return;
+  _sb.from('settings').delete().in('key',['olink_co_token_'+c.token,'olink_co_pass_'+c.token]).then(function(r){
+    if(r.error){ showToast('⚠️ 再発行に失敗しました：'+r.error.message); return; }
+    var m=document.getElementById('olcoModal'); if(m) m.remove();
+    issueOlinkCoUrl(c.co.id);
+  });
+}
 function issueCompanyViewUrl(coId, coNameEnc){
   if(!DB_READY){ showToast('⚠️ DB接続待機中です。しばらくお待ちください。'); return; }
   var coName = coNameEnc ? decodeURIComponent(coNameEnc) : '';
@@ -92037,6 +92108,7 @@ function renderCompanyDetail(co){
   h+='<button onclick="openCoInitialTextV3(\''+co.id+'\')" style="font-size:11px;padding:5px 12px;background:#0f766e;color:white;border:1.5px solid #0f766e;border-radius:6px;cursor:pointer;font-weight:700;" title="送付内容→対象人材をカスケードで選んで初回案内テキストを生成">📝 テキスト生成</button>';
   h+='<button onclick="openCompanyFormUrl(\''+co.id+'\')" style="position:relative;font-size:11px;padding:5px 12px;background:#f0fdf4;color:#16a34a;border:1.5px solid #86efac;border-radius:6px;cursor:pointer;font-weight:700;">📋 ヒアリングフォーム<span id="coFormBadge_'+co.id+'" style="display:none;position:absolute;top:-6px;right:-6px;background:#dc2626;color:white;font-size:9px;font-weight:700;border-radius:9999px;padding:1px 5px;min-width:14px;text-align:center;"></span></button>';
   h+='<button onclick="issueCompanyViewUrl(\''+co.id+'\',\''+encodeURIComponent(co.name||'')+'\')" style="font-size:11px;padding:5px 12px;background:#eff6ff;color:#1d4ed8;border:1.5px solid #93c5fd;border-radius:6px;cursor:pointer;font-weight:700;" title="企業マイページのURL・パスワードを発行">📊 企業マイページ</button>';
+  if(_coIsSelfSupportCo(co)) h+='<button onclick="issueOlinkCoUrl(\''+co.id+'\')" style="font-size:11px;padding:5px 12px;background:#ecfeff;color:#0e7490;border:1.5px solid #67e8f9;border-radius:6px;cursor:pointer;font-weight:700;" title="自社支援の会社に渡すO-Link（この会社の自社支援の案件だけ・登録支援機関の言葉なし）">🔗 O-Link（自社支援）</button>';   // ver.20261203.17
   // ver.20261127.10: 普段使わない「複製」「削除」は「…」の中へ
   h+='<details class="coDetMore" style="position:relative;display:inline-block;"><summary style="list-style:none;font-size:13px;line-height:1;padding:5px 10px;background:white;color:#64748b;border:1.5px solid var(--gray-200);border-radius:6px;cursor:pointer;font-weight:900;" title="その他（複製・削除）">…</summary>';
   h+='<div style="position:absolute;right:0;top:calc(100% + 4px);z-index:50;background:white;border:1px solid var(--gray-200);border-radius:8px;box-shadow:0 6px 18px rgba(15,23,42,.12);padding:4px;min-width:120px;">';
