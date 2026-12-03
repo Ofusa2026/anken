@@ -7439,7 +7439,7 @@ try{
   window.addEventListener('unhandledrejection', function(ev){ __ofErr(ev && ev.reason, 'promise'); });
 }catch(_){}
 // ===== /エラー記録 =====
-var OFUSA_VERSION = 'ver.20261203.12';
+var OFUSA_VERSION = 'ver.20261203.13';
 var TOKUREI_CARD_DAYS = 21;   // ver.20261029.08: 期限の「⚖️ 特例期限」のカードと一覧に出す日数はここだけ（14日 → 21日）。起動直後にカードを描くので上に置く
 
 // ver.20260909.01: 「許可された在留期間」の選択肢（1ヶ月刻み・1ヶ月〜5年）＋その他。O-Link新規案件依頼の「現在の在留期間」と値の形式を統一し、intake流し込み値（例：1年6ヶ月）がそのまま一致・表示されるようにする
@@ -10867,6 +10867,7 @@ function _bnavSlotPick(){
   document.body.appendChild(ov);
 }
 var WHATS_NEW = [
+  { version:'ver.20261203.13', date:'2026-12-03', notify:true, part:false, items:['🔗 <b>まとめて押印リンク</b>を作るとき、作り方を<b>「まとめて1本」／「1人ずつ別々」</b>から選べるようにしました。「1人ずつ別々」にすると、選んだページで<b>1人ごとに別の押印書類・別のURL</b>を作ります。送付文は1つで、お一人ずつのリンクが並びます','協力確認書の確認が必要なときは、送付文のURLは<b>確認ページの1本</b>だけです。企業が確認日を入れると、そのページに<b>お一人ずつの押印書類のリンク</b>が出ます（確認済みの会社・更新・「押印だけにする」のときは、はじめからお一人ずつのリンクを並べます）','委任状をONにすると、1人ずつの押印書類にそれぞれ付きます'] },
   { version:'ver.20261203.12', date:'2026-12-03', notify:false, part:true, items:['🏢 企業画面の「請求先（O-Linkの依頼から）」で、<b>郵送</b>の依頼（バンブーコネクト）は送付先住所を表示。「変更」でもメール／郵送を選んで、郵便番号・住所を直せるようにしました'] },
   { version:'ver.20261203.11', date:'2026-12-03', notify:true, part:false, items:['📝 押印リンクを作ったとき、協力確認書が未確認の市区町村があれば「<b>確認＋押印</b>」（ふだんはこちら）／「<b>押印だけにする</b>」を選べるようにしました','すでに確認日が入っている案件は「✅ 協力確認書は確認済みです」、更新の案件・聞かない登録支援機関の案件は「押印だけ」と、わけが出るようにしました'] },
   { version:'ver.20261203.10', date:'2026-12-03', notify:true, part:true, items:['👔 臨時 就業先セットづくり：社員は<b>［▾ ここで選ぶ］で雇用条件セットをまとめて選べる</b>ようにしました（選んで［💾 まとめて保存］。同じ書き方のものは1つ選ぶと空いているものにも入ります）','📂 会社の行に<b>［📂 ドライブ］</b>：会社のフォルダがすぐ開きます','✉️ 勤務地一覧が見つからないときは<b>［✉️ 依頼文］</b>：登録支援機関に頼む文をコピーして、送ったら「依頼済み（日付）」が付きます']},
@@ -155388,7 +155389,7 @@ function _kyOshiinPrep(o){
         var ex=await _sb.from('oshiin_uploads').select('id,case_ids,oshiin_url,kyoryoku').overlaps('case_ids', ctx.caseIds).eq('void', false).is('kyoryoku_ack_at', null).limit(50);
         ((ex && ex.data)||[]).forEach(function(r){ if(String(r.oshiin_url||'').trim()) return; (Array.isArray(r.kyoryoku)?r.kyoryoku:[]).forEach(function(x){ if(x && x.city && !old[x.city]) old[x.city]=x; }); });
       }catch(e){window.__ofErr&&__ofErr(e)}
-      var persons=(o.persons && o.persons.length) ? o.persons.map(function(x){ return {name:String((x && x.name)||''), case_id:String((x && x.case_id)||'')}; })
+      var persons=(o.persons && o.persons.length) ? o.persons.map(function(x){ var p={name:String((x && x.name)||''), case_id:String((x && x.case_id)||'')}; if(x && /^https:\/\//.test(String(x.url||''))) p.url=String(x.url); return p; })   // ver.20261203.13: url＝お一人ずつの押印書類（1人ずつ別々）
                                                   : ctx.cases.map(function(c){ return {name:_kyAnnaiName(c), case_id:c.id}; });
       var exp=o.expiresAt ? new Date(o.expiresAt) : new Date(Date.now()+KY_ANNAI_DAYS*86400000);
       var row={ token:_oshiinUpToken(), sign_request_ids:[], case_ids:ctx.caseIds, company:o.company||ctx.company||'', persons:persons,
@@ -155447,9 +155448,9 @@ function _kyOshiinText(text, url, R){
   if(!R || !R.row || !R.row.token || !url) return text;
   var ku=_kyAnnaiUrl(R.row.token);
   if(text.indexOf(ku)<0){
-    var a='■ 押印書類\n'+url;
+    var a=R.plainBlock || ('■ 押印書類\n'+url);   // ver.20261203.13: 1人ずつ別々は、お一人ずつのリンクのかたまりごと
     if(text.indexOf(a)<0) return text;   // 形が違う（手で直した）ときはさわらない
-    text=text.split(a).join(KY_OSHIIN_HEAD+'\n'+ku);
+    text=text.split(a).join(KY_OSHIIN_HEAD+'\n'+ku+(R.kyTail||''));
   }
   if(text.indexOf(KY_OSHIIN_LEAD)<0){
     var b='下記の書類に押印をお願いいたします。\n';
@@ -155461,8 +155462,8 @@ function _kyOshiinText(text, url, R){
 function _kyOshiinPlain(text, url, R){
   text=String(text==null?'':text);
   if(!R || !R.row || !R.row.token || !url) return text;
-  var ku=_kyAnnaiUrl(R.row.token), a=KY_OSHIIN_HEAD+'\n'+ku;
-  if(text.indexOf(a)>=0) text=text.split(a).join('■ 押印書類\n'+url);
+  var ku=_kyAnnaiUrl(R.row.token), a=KY_OSHIIN_HEAD+'\n'+ku+(R.kyTail||'');
+  if(text.indexOf(a)>=0) text=text.split(a).join(R.plainBlock || ('■ 押印書類\n'+url));
   if(text.indexOf(KY_OSHIIN_LEAD)>=0) text=text.split(KY_OSHIIN_LEAD).join('');
   return text;
 }
@@ -155530,6 +155531,11 @@ async function _kyOshiinSetOff(url, which, off){
 function _kyOshiinPaint(url, which){
   var R=(window._kyOshiinRows||{})[url];
   var on=!!(R && R.row && !R.off), ku=(R && R.row) ? _kyAnnaiUrl(R.row.token) : '';
+  if(which==='m'){   // ver.20261203.13: 1人ずつ別々（_oshiinSplitShowResult）
+    var tm=document.getElementById('_obmText'); if(tm) tm.value=_kyOshiinApply(tm.value, url);
+    var sm=document.getElementById('_kyOshStM'); if(sm) sm.innerHTML=R ? _kyOshiinStatusHtml('on', R, url, 'm') : '';
+    return;
+  }
   if(which==='b'){
     var ta=document.getElementById('_obrText'); if(ta) ta.value=_kyOshiinApply(ta.value, url);
     var st=document.getElementById('_kyOshStB'); if(st) st.innerHTML=R ? _kyOshiinStatusHtml('on', R, url, 'b') : '';
@@ -180044,7 +180050,12 @@ async function openOshiinBulkModal(items, company){
       h+='</div>';
       h+='<div style="padding:8px 18px;display:flex;align-items:center;gap:8px;"><span style="font-size:12px;font-weight:800;color:#0f2040;">'+esc(p.it.name||'')+'</span><span style="font-size:11px;color:#64748b;">'+esc(p.it.caseName||'')+'</span><span id="_obCount" style="margin-left:auto;font-size:12px;font-weight:800;color:#0f766e;">'+p.sel.filter(Boolean).length+'ページ選択</span></div>';
       h+='<div id="_obGrid" style="flex:1;overflow:auto;padding:0 18px 12px;display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;"></div>';
-      h+='<div style="padding:10px 18px;border-top:1px solid #e2e8f0;display:flex;align-items:center;gap:8px;background:#f8fafc;"><span style="font-size:11px;color:#64748b;">選択したページを全員分まとめて1本のPDFにします（委任状を付ける場合は右の「＋委任状」をON・複数人でも委任状は1通）。URLは<b>2週間</b>で失効します。</span>'
+      var _sp=!!window._obSplit;   // ver.20261203.13: 作り方（まとめて1本／1人ずつ別々）
+      h+='<div style="padding:8px 18px 0;border-top:1px solid #e2e8f0;display:flex;align-items:center;gap:6px;background:#f8fafc;flex-wrap:wrap;"><span style="font-size:12px;font-weight:800;color:#0f2040;">作り方</span>'
+        +'<button id="_obModeOne" style="padding:5px 12px;border-radius:7px;font-size:12px;font-weight:800;cursor:pointer;'+(_sp?'background:#fff;color:#475569;border:1px solid #cbd5e1;':'background:#0f766e;color:#fff;border:1px solid #0f766e;')+'">'+(_sp?'':'✓ ')+'まとめて1本</button>'
+        +'<button id="_obModeSplit" style="padding:5px 12px;border-radius:7px;font-size:12px;font-weight:800;cursor:pointer;'+(_sp?'background:#0f766e;color:#fff;border:1px solid #0f766e;':'background:#fff;color:#475569;border:1px solid #cbd5e1;')+'">'+(_sp?'✓ ':'')+'1人ずつ別々（'+persons.length+'本）</button>'
+        +'<span style="font-size:11px;color:#64748b;">'+(_sp?'1人ずつ別のPDF・別のURLにします。送付文は1つで、お一人ずつのリンクを並べます（協力確認書の確認があるときは確認ページのURL1本。確認のあとお一人ずつのリンクが出ます）。委任状をONにすると1人ずつのPDFにそれぞれ付けます':'全員分を1本のPDF・1つのURLにします（委任状は1通）')+'</span></div>';
+      h+='<div style="padding:8px 18px 10px;display:flex;align-items:center;gap:8px;background:#f8fafc;"><span style="font-size:11px;color:#64748b;">選択したページで押印書類のPDFを作ります。URLは<b>2週間</b>で失効します。</span>'
         +'<button id="_obItakuBtn" style="margin-left:auto;padding:9px 14px;border:1px dashed #cbd5e1;background:#fff;color:#64748b;border-radius:8px;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap;">＋ 委任状</button>'
         +'<button id="_obCreate" style="padding:9px 18px;background:linear-gradient(135deg,#0f766e,#14b8a6);color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:800;cursor:pointer;white-space:nowrap;">この範囲で押印リンクを作成</button></div>';
       box.innerHTML=h;
@@ -180064,6 +180075,8 @@ async function openOshiinBulkModal(items, company){
       box.querySelectorAll('[data-tab]').forEach(function(t){ t.onclick=function(){ cur=parseInt(t.getAttribute('data-tab'),10); render(); }; });
       box.querySelector('#_obClose').onclick=function(){ ov.remove(); resolve(false); };
       (function(){ var ib=box.querySelector('#_obItakuBtn'); function sync(){ if(!ib) return; var on=!!window._obItakuOn; ib.textContent=on?'✔ 委任状を付ける':'＋ 委任状'; ib.style.border=on?'1px solid #93c5fd':'1px dashed #cbd5e1'; ib.style.background=on?'#eff6ff':'#fff'; ib.style.color=on?'#1d4ed8':'#64748b'; } if(ib){ ib.onclick=function(){ window._obItakuOn=!window._obItakuOn; sync(); }; } sync(); })();
+      box.querySelector('#_obModeOne').onclick=function(){ window._obSplit=false; render(); };
+      box.querySelector('#_obModeSplit').onclick=function(){ window._obSplit=true; render(); };
       box.querySelector('#_obApplyAll').onclick=function(){
         var f=parseInt(box.querySelector('#_obFrom').value,10)||1, t=parseInt(box.querySelector('#_obTo').value,10)||minN; if(f>t){ var x=f; f=t; t=x; }
         var lack=[];
@@ -180079,6 +180092,7 @@ async function openOshiinBulkModal(items, company){
         if(none.length){ if(!confirm(none.map(function(pp){ return pp.it.name; }).join('・')+' はページが未選択です。\n「この範囲を全員に適用」で選ぶか、この人を除いて作成しますか？（OK＝除いて作成）')) return; }
         var target=persons.filter(function(pp){ return pp.sel.some(Boolean); }); if(!target.length){ showToast('選択ページがありません'); return; }
         var btn=this; btn.disabled=true; btn.textContent='作成中…';
+        if(window._obSplit){ await _oshiinBulkCreateSplit(target, company, btn, ov, resolve); return; }   // ver.20261203.13: 1人ずつ別々
         try{
           var out=await PDFLib.PDFDocument.create();
           for(var i=0;i<target.length;i++){ var src=await PDFLib.PDFDocument.load(target[i].bytes, {ignoreEncryption:true}); var idxs=[]; target[i].sel.forEach(function(v,k){ if(v) idxs.push(k); }); target[i].it._pgFrom=out.getPageCount()+1; var pages=await out.copyPages(src, idxs); pages.forEach(function(pp){ out.addPage(pp); }); target[i].it._pgTo=out.getPageCount(); }   // ver.20261127.21: 製本のとき、その人のページだけを使う
@@ -180106,7 +180120,7 @@ async function openOshiinBulkModal(items, company){
         }catch(e){ showToast('❌ 押印リンク作成に失敗: '+(e&&e.message||e)); btn.disabled=false; btn.textContent='この範囲で押印リンクを作成'; }
       };
     }
-    window._obItakuOn=false; ov.appendChild(box); document.body.appendChild(ov); render();
+    window._obItakuOn=false; window._obSplit=false; ov.appendChild(box); document.body.appendChild(ov); render();
     try{ (async function(){ for(var _i=0;_i<persons.length;_i++){ var _cc=(cData||[]).find(function(x){return x.id===persons[_i].it.caseId;})||null; if(await _isKensetsuCaseAsync(persons[_i].it.caseId, _cc)){ window._obItakuOn=true; var _ib=box.querySelector('#_obItakuBtn'); if(_ib){ _ib.textContent='✔ 委任状を付ける'; _ib.style.border='1px solid #93c5fd'; _ib.style.background='#eff6ff'; _ib.style.color='#1d4ed8'; } break; } } })(); }catch(e){window.__ofErr&&__ofErr(e)}
   });
 }
@@ -180178,6 +180192,120 @@ function _obrCopy(){
   try{ navigator.clipboard.writeText(t).then(function(){ showToast('📋 送付文をコピーしました'); }).catch(function(){ prompt('コピーしてください', t); }); }catch(e){ prompt('コピーしてください', t); }
   try{ _caseEvOshiinBulk(); }catch(e){window.__ofErr&&__ofErr(e)}
   try{ if(typeof _kyOshiinCopied==='function') _kyOshiinCopied(B.url||''); }catch(e){window.__ofErr&&__ofErr(e)}
+}
+// ===== ver.20261203.13: まとめて押印リンクを「1人ずつ別々」に作る（1人＝1本のPDF・1つのURL。送付文は1つ）=====
+//   ・作り方は まとめて押印リンクの画面の［まとめて1本］／［1人ずつ別々］（window._obSplit）。ページの選び方は同じ
+//   ・委任状を ON にすると、1人ずつのPDFにそれぞれ付ける（別々に送るため）
+//   ・結果は _oshiinSplitShowResult（送付文は1つ）。協力確認書は全員まとめて1行（_kyOshiinPrep。persons[].url にお一人ずつのURL、画面は _kyOshiinPaint の 'm'）
+async function _oshiinBulkCreateSplit(target, company, btn, ov, resolve){
+  try{
+    var ininBytes=null, isK=false;
+    if(window._obItakuOn){
+      var kCase=target[0].it.caseId;
+      for(var i2=0;i2<target.length;i2++){ if(await _isKensetsuCaseAsync(target[i2].it.caseId, (cData||[]).find(function(x){ return x.id===target[i2].it.caseId; })||null)){ kCase=target[i2].it.caseId; break; } }
+      var inin=null; try{ inin=await _oshiinIninPdfIfKensetsu(kCase, true); }catch(e){ inin={error:(e&&e.message)||String(e)}; }
+      if(inin && inin.base64){ ininBytes=_b64ToBytes(inin.base64); isK=true; }
+      else if(inin && inin.error){ if(!confirm('⚠️ 委任状を作成できませんでした（理由：'+inin.error+'）。\n委任状なしで作成しますか？')){ btn.disabled=false; btn.textContent='この範囲で押印リンクを作成'; return; } }
+    }
+    var EXP=14*86400, expAt=new Date(Date.now()+EXP*1000), list=[];
+    for(var i=0;i<target.length;i++){
+      var t=target[i]; btn.textContent='作成中… '+(i+1)+'/'+target.length;
+      var out=await PDFLib.PDFDocument.create();
+      var src=await PDFLib.PDFDocument.load(t.bytes, {ignoreEncryption:true}); var idxs=[]; t.sel.forEach(function(v,k){ if(v) idxs.push(k); });
+      var pages=await out.copyPages(src, idxs); pages.forEach(function(pp){ out.addPage(pp); });
+      t.it._pgFrom=1; t.it._pgTo=out.getPageCount();
+      if(ininBytes){ var iDoc=await PDFLib.PDFDocument.load(ininBytes); var iPages=await out.copyPages(iDoc, iDoc.getPageIndices()); iPages.forEach(function(pp){ out.addPage(pp); }); }
+      var b64=await out.saveAsBase64();
+      var path='oshiin/bulk/'+Date.now()+'_'+Math.random().toString(36).slice(2,8)+'_'+i+'.pdf';   // パスは英数字のみ
+      var upOk=await new Promise(function(res){ storageUploadBase64('sign-pdfs', path, b64, 'application/pdf', function(d,e){ res(!(e||!d)); }); });
+      if(!upOk) throw new Error((t.it.name||'')+' のアップロードに失敗');
+      var su=await _sb.storage.from('sign-pdfs').createSignedUrl(path, EXP);
+      var url=(su && su.data && su.data.signedUrl)||'';
+      if(!url){ console.warn('signedUrl失敗', su && su.error); var pu=_sb.storage.from('sign-pdfs').getPublicUrl(path); url=(pu && pu.data && pu.data.publicUrl)||''; }
+      try{ var r=await _sb.from('sign_requests').select('storage_urls').eq('id', t.it.signReqId).single(); var su2=(r.data && r.data.storage_urls)||[]; su2.push({type:'oshiin-bulk-split', url:url, path:path, at:new Date().toISOString(), by:(typeof currentUser!=='undefined'?currentUser:'')||'', expires_at:expAt.toISOString(), pages:idxs.map(function(x){ return x+1; })}); await _sb.from('sign_requests').update({storage_urls:su2}).eq('id', t.it.signReqId); }catch(e){window.__ofErr&&__ofErr(e)}
+      list.push({it:t.it, url:url, pageCount:out.getPageCount()});
+    }
+    ov.remove();
+    _oshiinSplitShowResult(list, company, isK, expAt);
+    resolve(true);
+  }catch(e){ showToast('❌ 押印リンク作成に失敗: '+((e && e.message)||e)); btn.disabled=false; btn.textContent='この範囲で押印リンクを作成'; }
+}
+// 送付文は1つ。協力確認書の確認をつけるときは確認ページのURL1本（確認のあと、ページにお一人ずつの押印書類のリンクが出る＝ oshiin_uploads.persons[].url）、
+//   つけないとき（確認済み・更新・聞かない機関・押印だけにする）はお一人ずつのリンクを並べる。切り替えは _kyOshiinText / _kyOshiinPlain（R.plainBlock / R.kyTail）
+var OSHIIN_SPLIT_HEAD='■ 押印書類（お一人ずつ）';
+var OSHIIN_SPLIT_KYTAIL='\n（ご確認のあと、お一人ずつの押印書類のリンクが出ます）';
+function _oshiinSplitBlock(list){ return OSHIIN_SPLIT_HEAD+'\n'+list.map(function(x){ return '・'+(x.it.name||'')+' 様\n'+x.url; }).join('\n'); }
+function _oshiinSplitText(company, list, expStr, isK){
+  return (company||'')+' 御中\n\nお世話になっております。大房行政書士法人です。\n下記の書類に押印をお願いいたします。\n\n■ 対象者（'+list.length+'名）\n'+list.map(function(x){ return '・'+(x.it.name||''); }).join('\n')
+    +'\n\n'+_oshiinSplitBlock(list)+'\n（有効期限：'+expStr+' まで）\n\n押印か所：'+(list.length>1?'各人の':'')+'雇用契約書1か所・雇用条件書1か所'+(isK?'・委任状1か所':'')+'\n押印後はデータを添付してご返信をお願いします。\n\nよろしくお願いいたします。';
+}
+function _oshiinSplitShowResult(list, company, isK, expAt){
+  var old=document.getElementById('_oshiinSplitResult'); if(old) old.remove();
+  var d=expAt, expStr=d.getFullYear()+'/'+(d.getMonth()+1)+'/'+d.getDate();
+  var key=(list[0]||{}).url||'';
+  window._obsCtx={list:list, company:company, isK:!!isK, expAt:expAt, key:key};
+  try{ window._obrIds=list.map(function(x){ return x.it.caseId; }).filter(Boolean); }catch(e){window.__ofErr&&__ofErr(e)}
+  var rows=list.map(function(x, i){
+    return '<div style="display:flex;align-items:center;gap:6px;padding:6px 8px;border:1px solid #e2e8f0;border-radius:8px;background:#fff;">'
+      +'<span style="font-size:12px;font-weight:900;color:#0f2040;white-space:nowrap;">'+(i+1)+'. '+esc(x.it.name||'')+'</span><span style="font-size:10.5px;color:#64748b;white-space:nowrap;">'+x.pageCount+'p</span>'
+      +'<input id="_obsUrl_'+i+'" value="'+esc(x.url)+'" readonly style="flex:1;min-width:0;padding:4px 8px;border:1px solid #cbd5e1;border-radius:6px;font-size:10.5px;color:#334155;background:#f8fafc;">'
+      +'<button onclick="var v=document.getElementById(\'_obsUrl_'+i+'\').value;navigator.clipboard.writeText(v).then(function(){ showToast(\'📋 URLをコピーしました\'); })" style="padding:4px 9px;background:#fff;color:#334155;border:1px solid #cbd5e1;border-radius:6px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;">URL</button>'
+      +'<a href="'+esc(x.url)+'" target="_blank" rel="noopener" style="padding:4px 9px;background:#fff;color:#334155;border:1px solid #cbd5e1;border-radius:6px;font-size:11px;font-weight:700;text-decoration:none;white-space:nowrap;">👁 開く</a></div>';
+  }).join('');
+  var ov=document.createElement('div'); ov.id='_oshiinSplitResult';
+  ov.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:100005;display:flex;align-items:center;justify-content:center;padding:14px;';
+  ov.innerHTML='<div style="background:#fff;border-radius:14px;max-width:760px;width:100%;max-height:92vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.3);">'
+    +'<div style="padding:12px 18px;background:linear-gradient(135deg,#f0fdfa,#ccfbf1);"><div style="font-size:15px;font-weight:800;color:#0f766e;">✅ 押印リンクを1人ずつ作成しました（'+list.length+'本）</div><div style="font-size:11.5px;color:#0f766e;">'+esc(company||'')+' · '+list.length+'名　有効期限：<b>'+esc(expStr)+'</b>（2週間）　送付文は1つです</div></div>'
+    +'<div style="padding:12px 18px;display:flex;flex-direction:column;gap:10px;">'
+    +'<div><div style="font-size:11px;font-weight:800;color:#64748b;margin-bottom:4px;">お一人ずつの押印書類</div><div style="display:flex;flex-direction:column;gap:5px;">'+rows+'</div></div>'
+    +'<div id="_kyOshStM"></div>'
+    +'<div><div style="font-size:11px;font-weight:800;color:#64748b;margin-bottom:4px;">送付文</div><textarea id="_obmText" style="width:100%;min-height:250px;padding:9px 10px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px;line-height:1.6;color:#334155;box-sizing:border-box;"></textarea></div>'
+    +'<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc;"><span style="font-size:11px;font-weight:800;color:#0f2040;">🔁 対象'+list.length+'件のステータスを一括変更</span><select id="_obsStatus" style="font-size:12px;padding:5px 8px;border:1px solid #cbd5e1;border-radius:6px;">'+(typeof STATUS_LIST!=='undefined'?STATUS_LIST:[]).map(function(st){ return '<option value="'+esc(st)+'"'+(st==='企業押印返送待ち(送付済)'?' selected':'')+'>'+esc(st)+'</option>'; }).join('')+'</select><button id="_obsStatusBtn" style="padding:6px 12px;background:#1d4ed8;color:#fff;border:none;border-radius:6px;font-size:12px;font-weight:800;cursor:pointer;">変更する</button><span id="_obsStatusMsg" style="font-size:11px;color:#166534;font-weight:700;"></span></div>'
+    +'<div style="display:flex;gap:8px;justify-content:flex-end;"><button id="_obmCopyBtn" onclick="_obmCopy()" style="padding:9px 16px;background:linear-gradient(135deg,#0f766e,#14b8a6);color:#fff;border:none;border-radius:8px;font-size:12.5px;font-weight:800;cursor:pointer;">📋 送付文ごとコピー</button><button onclick="document.getElementById(\'_oshiinSplitResult\').remove()" style="padding:9px 14px;background:#e2e8f0;color:#334155;border:none;border-radius:8px;font-size:12.5px;font-weight:700;cursor:pointer;">閉じる</button></div>'
+    +'</div></div>';
+  document.body.appendChild(ov);
+  var text=_oshiinSplitText(company, list, expStr, isK);
+  var ta=document.getElementById('_obmText'); if(ta) ta.value=text;
+  var sbtn=document.getElementById('_obsStatusBtn');
+  if(sbtn) sbtn.onclick=async function(){
+    var st=(document.getElementById('_obsStatus')||{}).value||''; if(!st) return;
+    var ids=list.map(function(x){ return x.it.caseId; }).filter(Boolean);
+    if(!confirm(ids.length+'件のステータスを「'+st+'」に変更します。よろしいですか？')) return;
+    if(typeof _feeFilterStatusIds==='function'){ ids=_feeFilterStatusIds(ids, st); if(!ids.length) return; }
+    sbtn.disabled=true;
+    try{
+      var r=await _sb.from('cases').update({ status:st, updated_at:new Date().toISOString() }).in('id', ids);
+      if(r.error) throw r.error;
+      var _sdOld={}; (typeof cData!=='undefined'?cData:[]).forEach(function(c){ if(ids.indexOf(c.id)>=0){ _sdOld[c.id]=c.status||''; c.status=st; } });
+      try{ _signDocDateApplyMany(ids, st, _sdOld); }catch(e){window.__ofErr&&__ofErr(e)}
+      var m=document.getElementById('_obsStatusMsg'); if(m) m.textContent='✅ '+ids.length+'件を「'+st+'」にしました';
+      showToast('✅ '+ids.length+'件のステータスを変更しました');
+      try{ if(typeof renderCases==='function') renderCases(); else if(typeof filterCases==='function') filterCases(); }catch(e){window.__ofErr&&__ofErr(e)}
+    }catch(e){ showToast('❌ 変更に失敗: '+(e&&e.message||e)); sbtn.disabled=false; }
+  };
+  var ids=(window._obrIds||[]).slice();
+  if(typeof KY_OSHIIN_ON!=='undefined' && KY_OSHIIN_ON && ids.length){
+    var _kst=document.getElementById('_kyOshStM'); if(_kst) _kst.innerHTML=_kyOshiinStatusHtml('wait');
+    _kyOshiinBtnLock(document.getElementById('_obmCopyBtn'), true);
+    _kyOshiinPrep({url:key, caseIds:ids, company:company||'', expiresAt:expAt, persons:list.map(function(x){ return {name:x.it.name||'', case_id:x.it.caseId||'', url:x.url}; })}).then(function(R){
+      if(R && R.row){ R.plainBlock=_oshiinSplitBlock(list); R.kyTail=OSHIIN_SPLIT_KYTAIL; _kyOshiinPaint(key, 'm'); }
+      else { var st=document.getElementById('_kyOshStM'); if(st) st.innerHTML=R ? _kyOshiinNoneHtml(R) : ''; }
+      _kyOshiinBtnLock(document.getElementById('_obmCopyBtn'), false);
+      var ta2=document.getElementById('_obmText'), t2=ta2 ? ta2.value : text;
+      try{ navigator.clipboard.writeText(t2).then(function(){ showToast('📋 送付文をコピーしました（URL入り）'); try{ _caseEv(ids, 'oshiin_guide', '押印依頼文（1人ずつのリンク）をコピー'); }catch(e){window.__ofErr&&__ofErr(e)} if(R) _kyOshiinCopied(key, {auto:true}); }).catch(function(){ showToast('［📋 送付文ごとコピー］でコピーしてください'); }); }catch(e){window.__ofErr&&__ofErr(e)}
+    });
+    return;
+  }
+  try{ navigator.clipboard.writeText(text).then(function(){ showToast('📋 送付文をコピーしました（URL入り）'); }).catch(function(){}); }catch(e){window.__ofErr&&__ofErr(e)}
+  try{ _caseEv(ids, 'oshiin_guide', '押印依頼文（1人ずつのリンク）をコピー'); }catch(e){window.__ofErr&&__ofErr(e)}
+}
+// ［📋 送付文ごとコピー］（1人ずつ別々）
+function _obmCopy(){
+  var C=window._obsCtx||{}, ta=document.getElementById('_obmText'), t=ta ? ta.value : '';
+  try{ if(ta && typeof _kyOshiinApply==='function'){ t=_kyOshiinApply(t, C.key||''); ta.value=t; } }catch(e){window.__ofErr&&__ofErr(e)}
+  try{ navigator.clipboard.writeText(t).then(function(){ showToast('📋 送付文をコピーしました'); }).catch(function(){ prompt('コピーしてください', t); }); }catch(e){ prompt('コピーしてください', t); }
+  try{ _caseEv(window._obrIds||[], 'oshiin_guide', '押印依頼文（1人ずつのリンク）をコピー'); }catch(e){window.__ofErr&&__ofErr(e)}
+  try{ if(typeof _kyOshiinCopied==='function') _kyOshiinCopied(C.key||''); }catch(e){window.__ofErr&&__ofErr(e)}
 }
 function _oshiinShowResult(url, pageList, isKensetsu){
   var ctx=window._oshiinCtx||{};
