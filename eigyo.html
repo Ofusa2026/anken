@@ -344,7 +344,7 @@ tr.row-over:hover,tr.row-soon:hover{background:#fde8e8;}
     <div>
       <h1 class="page-title">営業管理システム</h1>
       <div class="page-subtitle">登録支援機関登録簿ベースの新規開拓リスト</div>
-      <div class="ver">ver.20261202.01</div>
+      <div class="ver">ver.20261207.01</div>
     </div>
     <div class="toolbar" style="display:none;"></div>
   </div>
@@ -6713,18 +6713,21 @@ function loadSeminarList(){
     if(r.error){ box.innerHTML='<span class="sub">読み込みエラー：'+esc(r.error.message)+'</span>'; return; }
     var d=r.data||[];
     var regs=d.map(function(x){return x.reg_no;}).filter(function(x){return x;});
-    var done=function(leads,calls){
-      var lm={}, cm={}; (leads||[]).forEach(function(l){ lm[l.reg_no]=l; });
+    var done=function(leads,calls,naka){
+      var lm={}, cm={}, nm={}; (leads||[]).forEach(function(l){ lm[l.reg_no]=l; });
       (calls||[]).forEach(function(n){ (cm[n.reg_no]=cm[n.reg_no]||[]).push(n); });
-      d.forEach(function(x){ x._lead=x.reg_no?lm[x.reg_no]:null; x._calls=x.reg_no?(cm[x.reg_no]||[]):[]; x._call=x._calls[0]||null; });
+      (naka||[]).forEach(function(n){ (nm[n.reg_no]=nm[n.reg_no]||[]).push(n); });
+      d.forEach(function(x){ x._lead=x.reg_no?lm[x.reg_no]:null; x._calls=x.reg_no?(cm[x.reg_no]||[]):[]; x._call=x._calls[0]||null; x._naka=x.reg_no?(nm[x.reg_no]||[]):[]; });
       _semRows=d; renderSeminarList();
     };
-    if(!regs.length){ done([],[]); return; }
+    if(!regs.length){ done([],[],[]); return; }
     // ver.20261115.01: 支援者数・電話・最新の架電メモも取得（セミナー一覧から架電できるように）
     Promise.all([
       _sb.from('eigyo_leads').select('reg_no,name,status,lead_rank,staff,supporter_count,tel,fu_rso_sent_at,no_mail').in('reg_no',regs),
-      _sb.from('eigyo_notes').select('reg_no,note_date,body,author,id,status_to').eq('kind','架電').in('reg_no',regs).order('note_date',{ascending:false}).order('id',{ascending:false})
-    ]).then(function(R){ done(R[0].data||[], R[1].data||[]); });
+      _sb.from('eigyo_notes').select('reg_no,note_date,body,author,id,status_to').eq('kind','架電').in('reg_no',regs).order('note_date',{ascending:false}).order('id',{ascending:false}),
+      // ver.20261207.01: 記入者が中林の対応履歴（種別は問わない）＝中林が対応済みの会社
+      _sb.from('eigyo_notes').select('reg_no,note_date,kind,body,author,id').ilike('author','%中林%').in('reg_no',regs).order('note_date',{ascending:false}).order('id',{ascending:false})
+    ]).then(function(R){ done(R[0].data||[], R[1].data||[], (R[2]&&R[2].data)||[]); });
   });
 }
 function semIsAbsent(a){ a=a||''; return /不参加|日程合わず/.test(a) || a==='-'; }
@@ -6747,6 +6750,8 @@ function renderSeminarList(){
     var absent=semIsAbsent(x.attendance);
     var co = L ? '<a href="javascript:void(0)" onclick="openDrawer(\''+esc(x.reg_no)+'\')" style="color:var(--accent);font-weight:600;">'+esc(x.company)+'</a>'
                : esc(x.company)+' <span class="sub" style="font-size:11px;">（営業リスト未登録）</span>';
+    var NK=semNaka(x);
+    if(NK) co+='<div style="margin-top:3px;"><span title="'+esc(NK.title)+'" style="display:inline-block;background:#fff7ed;border:1px solid #fdba74;color:#c2410c;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:700;white-space:nowrap;">🤝 中林対応あり</span> <span class="sub" style="font-size:11px;">'+esc(NK.short)+'</span></div>';
     var R=esc(x.reg_no||'');
     var stSel = L ? '<select onchange="semSetStatus(\''+R+'\',this.value)" class="badge b-'+esc(L.status)+'" style="border:1px solid var(--line);border-radius:999px;padding:3px 6px;font-size:12px;font-weight:700;cursor:pointer;">'+STATUSES.map(function(st){ return '<option'+(st===L.status?' selected':'')+'>'+esc(st)+'</option>'; }).join('')+(STATUSES.indexOf(L.status)<0?'<option selected>'+esc(L.status||'')+'</option>':'')+'</select>'+(L.lead_rank&&L.lead_rank!=='（未評価）'?' <b>'+esc(L.lead_rank)+'</b>':'') : '<span class="sub">—</span>';
     var tels=[]; String(x.tel||'').split(/[,\/、\s]+/).forEach(function(t){ t=t.replace(/^'+/,''); if(t.replace(/[^0-9０-９]/g,'').length>=9 && tels.indexOf(t)<0) tels.push(t); });
@@ -6805,6 +6810,16 @@ function semCallState(x){
   return /不通|不在|折り返し|留守|つながら|繋がら|電話中/.test(cs[0].body||'') ? 'miss' : 'talked';
 }
 var SEM_CALL_STATE_LABEL={none:'架電なし',miss:'不通・不在',talked:'話せた'};
+// ver.20261207.01: 中林が対応済みか（対応履歴の記入者が中林／担当者が中林）。セミナー一覧だけで使う
+function semNaka(x){
+  var ns=x._naka||[], L=x._lead, byStaff=!!(L && /中林/.test(L.staff||''));
+  if(!ns.length && !byStaff) return null;
+  var n=ns[0], parts=[];
+  if(n) parts.push('最新の中林の対応：'+(n.note_date||'')+' '+(n.kind||'')+(ns.length>1?'（ほか'+(ns.length-1)+'件）':'')+'\n'+String(n.body||'').slice(0,120));
+  if(byStaff) parts.push('担当者：'+L.staff);
+  return { notes:ns, byStaff:byStaff, title:parts.join('\n\n'),
+    short: n ? (semMd(n.note_date)+' '+(n.kind||'')+(byStaff?'・担当中林':'')) : '担当者が中林' };
+}
 function semFiltered(d){
   return d.filter(function(x){
     if(_semF.st.length && _semF.st.indexOf(semStatusOf(x))<0) return false;
@@ -6817,6 +6832,8 @@ function semFiltered(d){
     if(_semF.call && _semF.call!=='all' && semCallState(x)!==_semF.call) return false;
     if(_semF.rso==='unsent' && (!x._lead || x._lead.fu_rso_sent_at)) return false;
     if(_semF.rso==='sent' && !(x._lead && x._lead.fu_rso_sent_at)) return false;
+    if(_semF.naka==='no' && semNaka(x)) return false;
+    if(_semF.naka==='yes' && !semNaka(x)) return false;
     return true;
   });
 }
@@ -6835,6 +6852,7 @@ function semRenderFilter(d){
     + '<label style="cursor:pointer;"><input type="checkbox"'+(_semF.over50?' checked':'')+' onchange="_semF.over50=this.checked;semFSave();renderSeminarList();"> 支援人数50名以下を除く</label>'
     + '<span><span class="sub">架電：</span>'+sel('c','call',[['all','すべて'],['none','架電なし'],['miss','不通・不在'],['talked','話せた']])+'</span>'
     + '<span><span class="sub">RSO案内：</span>'+sel('r','rso',[['all','すべて'],['unsent','未送付'],['sent','送付済']])+'</span>'
+    + '<span><span class="sub">中林：</span>'+sel('n','naka',[['all','すべて'],['no','中林の対応なし（亀谷フォロー対象）'],['yes','中林の対応あり']])+'</span>'
     + '<a href="javascript:void(0)" onclick="_semF={st:[],att:\'all\'};semFSave();renderSeminarList();" class="sub" style="font-size:12px;">条件をクリア</a>'
     + '</div>';
 }
@@ -6960,6 +6978,11 @@ function semCallOpen(reg){
   box.innerHTML='<div style="background:#fff;border-radius:12px;padding:18px 20px;width:min(520px,92vw);box-shadow:0 10px 30px rgba(0,0,0,.25);">'
     + '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"><b style="font-size:15px;">📝 架電メモ：'+esc(x.company)+'</b><button class="btn btn-sm" onclick="semCallClose()">✕</button></div>'
     + '<div class="sub" style="font-size:12px;margin-bottom:8px;">出席者：'+esc(x.attendees||'—')+' ／ 支援人数：'+esc(x.scale||'—')+'</div>'
+    + (function(){ var NK=semNaka(x); if(!NK) return '';
+        var n=NK.notes[0];
+        return '<div style="background:#fff7ed;border:1px solid #fdba74;border-radius:8px;padding:8px 10px;margin-bottom:10px;font-size:12.5px;color:#9a3412;">⚠️ <b>この会社は中林さんが対応しています。</b>架電する前に中林さんに確認してください。'
+          + (n?'<div style="margin-top:4px;color:#7c2d12;">最新：'+esc(semMd(n.note_date))+' '+esc(n.kind||'')+'：'+esc(String(n.body||'').slice(0,60))+(NK.notes.length>1?'（ほか'+(NK.notes.length-1)+'件）':'')+'</div>':'')
+          + (NK.byStaff?'<div style="margin-top:2px;color:#7c2d12;">担当者：'+esc(L.staff)+'</div>':'')+'</div>'; })()
     + (x._calls&&x._calls.length
         ? '<details style="margin-bottom:10px;border:1px solid var(--line);border-radius:8px;padding:6px 10px;background:#f8fafc;"><summary style="cursor:pointer;font-size:13px;font-weight:700;color:#1d4ed8;">📋 過去の架電メモ（'+x._calls.length+'件）<span class="sub" style="font-weight:400;font-size:11px;margin-left:6px;">最新：'+esc(semMd(x._calls[0].note_date))+'</span></summary>'+semCallHistHtml(x._calls,false)+'</details>'
         : '<div class="sub" style="font-size:12px;margin-bottom:8px;">過去の架電メモはありません</div>')
