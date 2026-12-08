@@ -344,7 +344,7 @@ tr.row-over:hover,tr.row-soon:hover{background:#fde8e8;}
     <div>
       <h1 class="page-title">営業管理システム</h1>
       <div class="page-subtitle">登録支援機関登録簿ベースの新規開拓リスト</div>
-      <div class="ver">ver.20261208.17</div>
+      <div class="ver">ver.20261208.18</div>
     </div>
     <div class="toolbar" style="display:none;"></div>
   </div>
@@ -1514,6 +1514,7 @@ function load(){
     curRows = r.data || [];
     total = (r.count===null||r.count===undefined) ? curRows.length : r.count;
     render();
+    relMarkRows();   // ver.20261208.18: 関連会社の目印
     loadKpis();
     refreshApptChip();
   });
@@ -1833,6 +1834,7 @@ function renderDrawer(){
   +   '<span class="sub" style="font-size:11.5px;">案シスに案件が来たら自動で「取引中」になります</span>'
   +   '<div id="stLogBox" style="flex-basis:100%;font-size:12px;">'+(setTimeout(function(){ stLogLoad(x.reg_no); },0),'')+'</div>'   // ver.20261208.17: ステータス変更の履歴
   + '</div>'
+  + '<div id="relBox">'+(setTimeout(function(){ relLoad(x.reg_no); },0),'')+'</div>'   // ver.20261208.18: 関連会社
   + '<div id="erLeadBox"></div>'   // ver.20261119.02: 案シスからの入力依頼
   + '<div id="preBox">'+(setTimeout(erLeadBoxRender,0),preBoxHtml(x))+'</div>'   // ver.20261119.01: 確定前に聞いておくこと（連絡手段・ヒアリング・書類アップ）
   + '<div id="kakuteiBox">'+kakuteiBoxHtml(x)+'</div>'   // ver.20261118.01: 依頼待ち（確定）になったらやること
@@ -2350,6 +2352,79 @@ function kakuteiListHtml(td){
   var h='<div style="margin-bottom:12px;padding:10px 13px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;">';
   KAKUTEI_STEPS.forEach(function(s,i){ h+='<label style="display:flex;align-items:center;gap:8px;padding:4px 2px;font-size:13px;cursor:pointer;"><input type="checkbox" '+(td[s.k]?'checked':'')+' onchange="kakuteiToggle(\''+s.k+'\',this.checked)" style="width:17px;height:17px;"> '+'①②③'.charAt(i)+' '+esc(s.t)+'</label>'; });
   return h+'</div>';
+}
+/* ver.20261208.18: 関連会社（eigyo_related）。手で結び付けたもの＋代表者・電話・住所が一致する自動の候補 */
+function relMarkRows(){
+  var regs=(curRows||[]).map(function(x){ return x.reg_no; }).filter(Boolean); if(!regs.length) return;
+  _sb.rpc('eigyo_related_counts',{p_regs:regs}).then(function(r){
+    ((r&&r.data)||[]).forEach(function(c){
+      if(!c.linked && !c.candidates) return;
+      var tr=document.querySelector('#rows tr[data-reg="'+c.reg_no.replace(/"/g,'\\"')+'"] .nm'); if(!tr || tr.parentNode.querySelector('.relTag')) return;
+      var t=document.createElement('span'); t.className='relTag';
+      t.style.cssText='display:inline-block;margin-left:6px;padding:1px 7px;border-radius:10px;font-size:10.5px;white-space:nowrap;'+(c.linked?'background:#0f766e;color:#fff;':'background:#f0fdfa;color:#0f766e;border:1px dashed #5eead4;');
+      t.textContent=c.linked?('🔗 関連'+c.linked+'社'):('🔗 関連かも'+c.candidates+'社');
+      t.title=c.linked?'関連会社として結び付けた会社があります（会社の画面で確認）':'代表者と電話・住所が同じ会社があります（会社の画面で確認）';
+      tr.insertAdjacentElement('afterend',t);
+    });
+  });
+}
+function relWhy(x){ var a=[]; if(x.match_rep) a.push('代表者'); if(x.match_tel) a.push('電話'); if(x.match_addr) a.push('住所'); return a.length?a.join('・')+'が同じ':''; }
+function relLoad(reg){
+  var box=el('relBox'); if(!box||!reg) return;
+  _sb.rpc('eigyo_related_for',{p_reg:reg}).then(function(r){
+    var b=el('relBox'); if(!b||!curLead||curLead.reg_no!==reg) return;
+    var d=(r&&r.data)||[], L=d.filter(function(x){return x.kind==='link';}), C=d.filter(function(x){return x.kind==='candidate';}), U=d.filter(function(x){return x.kind==='unrelated';});
+    // 自動候補は、代表者だけ一致のものは薄く（同名の別人のことがある）
+    var line=function(x,btns,bg,bd){ return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 9px;margin-top:5px;border:1px solid '+bd+';background:'+bg+';border-radius:7px;font-size:12.5px;">'
+      + '<div><a href="javascript:void(0)" onclick="openDrawer(\''+esc(x.reg_no)+'\')" style="color:var(--accent);font-weight:700;">'+esc(x.name||x.reg_no)+'</a> <span class="badge b-'+esc(x.status||'')+'" style="font-size:10.5px;">'+esc(stLabel(x.status||''))+'</span>'
+      + '<div class="sub" style="font-size:11px;">'+[x.staff?'担当 '+esc(x.staff):'', x.last_contact_date?'最終接触 '+esc(fmtMD(x.last_contact_date)):'最終接触なし', x.reason?'理由：'+esc(x.reason):'', relWhy(x)].filter(Boolean).join('　')+'</div></div>'
+      + '<div style="display:flex;gap:5px;flex-shrink:0;">'+btns+'</div></div>'; };
+    var h='<div style="margin-bottom:12px;padding:10px 12px;background:#f0fdfa;border:1px solid #99f6e4;border-radius:8px;">'
+      + '<div style="display:flex;justify-content:space-between;align-items:center;"><b style="font-size:14px;color:#0f766e;">🔗 関連会社'+(L.length?' '+L.length+'社':'')+'</b>'
+      + '<button class="btn btn-sm" onclick="relAddOpen()" style="border-color:#5eead4;color:#0f766e;">＋ 関連会社を追加</button></div>'
+      + '<div id="relAdd" style="display:none;margin-top:6px;padding:8px;background:#fff;border:1px solid #99f6e4;border-radius:7px;font-size:12.5px;">'
+      +   '<input id="relQ" placeholder="会社名の一部で検索" oninput="relSearch()" style="width:220px;"> <input id="relReason" placeholder="理由（例：理事長が同じ）" style="width:200px;">'
+      +   '<div id="relHits" style="margin-top:4px;"></div></div>';
+    if(!L.length && !C.length) h+='<div class="sub" style="font-size:11.5px;margin-top:4px;">関連会社はありません。理事長が同じなど、データで分からない関係は「＋ 関連会社を追加」で結び付けてください。</div>';
+    L.forEach(function(x){ h+=line(x,'<button class="btn btn-sm" onclick="relDel('+x.link_id+')" title="結び付けを外す">外す</button>','#fff','#5eead4'); });
+    if(C.length){
+      h+='<div style="font-size:12px;color:#0f766e;margin-top:8px;font-weight:700;">関連会社かも？（自動で見つけた候補）</div>';
+      C.forEach(function(x){
+        var strong=x.match_tel || (x.match_rep && x.match_addr);
+        h+=line(x,'<button class="btn btn-sm" onclick="relSet(\''+esc(x.reg_no)+'\',\'link\',\''+esc(relWhy(x))+'\')" style="background:#0f766e;color:#fff;border-color:#0f766e;">関連会社にする</button><button class="btn btn-sm" onclick="relSet(\''+esc(x.reg_no)+'\',\'unrelated\',\'\')" title="同名の別人など、関係ない会社">無関係</button>', strong?'#fff':'#fafafa', strong?'#5eead4':'#e2e8f0');
+      });
+    }
+    if(U.length) h+='<details style="margin-top:6px;font-size:11.5px;"><summary class="sub" style="cursor:pointer;">無関係にした会社 '+U.length+'社</summary>'+U.map(function(x){ return line(x,'<button class="btn btn-sm" onclick="relDel('+x.link_id+')">候補に戻す</button>','#fafafa','#e2e8f0'); }).join('')+'</details>';
+    h+='</div>';
+    b.innerHTML=h;
+  });
+}
+function relAddOpen(){ var a=el('relAdd'); if(!a) return; a.style.display=a.style.display==='none'?'block':'none'; if(a.style.display==='block') el('relQ').focus(); }
+var _relT=null;
+function relSearch(){
+  clearTimeout(_relT); _relT=setTimeout(function(){
+    var q=(el('relQ').value||'').trim(), box=el('relHits'); if(!box) return;
+    if(q.length<2){ box.innerHTML=''; return; }
+    _sb.from('eigyo_leads').select('reg_no,name,status,rep_name').ilike('name','%'+q.replace(/[%_]/g,'')+'%').neq('reg_no',curLead.reg_no).limit(8).then(function(r){
+      var d=(r&&r.data)||[];
+      box.innerHTML=d.length?d.map(function(x){ return '<div style="display:flex;justify-content:space-between;align-items:center;padding:3px 0;border-bottom:1px dashed #e2e8f0;"><span>'+esc(x.name)+' <span class="sub" style="font-size:11px;">'+esc(stLabel(x.status||''))+(x.rep_name?' ／ 代表 '+esc(x.rep_name):'')+'</span></span><button class="btn btn-sm" onclick="relSet(\''+esc(x.reg_no)+'\',\'link\',null)">結び付ける</button></div>'; }).join(''):'<span class="sub">見つかりません</span>';
+    });
+  },250);
+}
+function relSet(other,kind,reason){
+  if(!curLead) return; var a=curLead.reg_no, lo=a<other?a:other, hi=a<other?other:a;
+  if(reason===null){ reason=(el('relReason')&&el('relReason').value.trim())||null; }
+  _sb.from('eigyo_related').upsert({reg_a:lo, reg_b:hi, kind:kind, reason:reason||null, created_by:me||null},{onConflict:'reg_a,reg_b'}).then(function(r){
+    if(r.error){ alert('保存エラー：'+r.error.message); return; }
+    autosaveToast(kind==='link'?'✓ 関連会社にしました':'✓ 無関係にしました'); relLoad(curLead.reg_no); relMarkRows();
+  });
+}
+function relDel(id){
+  if(!id||!curLead) return;
+  _sb.from('eigyo_related').delete().eq('id',id).then(function(r){
+    if(r.error){ alert('保存エラー：'+r.error.message); return; }
+    autosaveToast('✓ 外しました'); var tags=document.querySelectorAll('#rows .relTag'); tags.forEach(function(t){ t.remove(); }); relLoad(curLead.reg_no); relMarkRows();
+  });
 }
 /* ver.20261208.17: ステータス変更の履歴（eigyo_status_log。データベース側で自動記録） */
 function stLogWho(w){
