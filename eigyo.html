@@ -344,7 +344,7 @@ tr.row-over:hover,tr.row-soon:hover{background:#fde8e8;}
     <div>
       <h1 class="page-title">営業管理システム</h1>
       <div class="page-subtitle">登録支援機関登録簿ベースの新規開拓リスト</div>
-      <div class="ver">ver.20261207.04</div>
+      <div class="ver">ver.20261208.15</div>
     </div>
     <div class="toolbar" style="display:none;"></div>
   </div>
@@ -1884,8 +1884,8 @@ function renderDrawer(){
   +   '<div class="span2" style="display:flex;gap:8px;flex-wrap:wrap;">'
   +     '<button class="btn" onclick="copyFuRsoMsg()">📨 フォロー文をコピー</button>'
   +     (x.fu_rso_sent_at
-        ? '<button class="btn" onclick="markFuRsoSent(false)" style="background:#f0fff4;border-color:#9ae6b4;color:#276749;">✓ 送信済み '+esc(fmtMD(x.fu_rso_sent_at))+'（クリックで取消）</button>'
-        : '<button class="btn btn-primary" onclick="markFuRsoSent(true)">✅ 送信済みにする</button>')
+        ? '<span style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:#276749;">✓ 送付日 <input type="date" value="'+esc(rsoDay(x.fu_rso_sent_at))+'" onchange="setFuRsoDate(this.value)" title="日付を変えるとすぐ保存します"></span><button class="btn" onclick="markFuRsoSent(false)">取消</button>'
+        : '<span style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;">送付日 <input type="date" id="eFuRsoDate" value="'+esc(kpToday())+'"></span><button class="btn btn-primary" onclick="markFuRsoSent(true)">✅ 送信済みにする</button>')
   +   '</div>'
   +   '<label class="full sec-title" style="font-size:14px;">📝 代行会社スプレッドへ転記</label>'
   +   '<div class="full" style="display:flex;gap:8px;flex-wrap:wrap;">'
@@ -3024,16 +3024,28 @@ function copyFuRsoMsg(){
     _copyTo(buildFuRsoMsg(lead, sender, price), price ? ('フォロー文をコピーしました（料金表：'+(own?'この会社用の料金表':'共通の料金表')+'）') : 'フォロー文をコピーしました。料金表のURLが見つからなかったので、本文の（料金表のURL）を差し替えてください');
   });
 }
+// ver.20261208.15: RSO送付日を選べるように（日付はJSTの正午で保存）
+function rsoTs(d){ return d+'T12:00:00+09:00'; }
+function rsoDay(v){ if(!v) return ''; var d=new Date(v); return isNaN(d.getTime())?String(v).slice(0,10):kpS(d); }
+function rsoMaxDay(a,b){ return (!a||(b&&b>a))?b:a; }
+function setFuRsoDate(d){
+  if(!curLead||!d) return; var regNo=curLead.reg_no;
+  _sb.from('eigyo_leads').update({fu_rso_sent_at:rsoTs(d), updated_at:new Date().toISOString()}).eq('reg_no',regNo).then(function(r){
+    if(r.error){ showMsg('dMsg','更新に失敗しました：'+r.error.message,'err'); return; }
+    showMsg('dMsg','RSO送付日を '+fmtMD(d)+' にしました','ok'); openDrawer(regNo); load();
+  });
+}
 function markFuRsoSent(flag){
   if(!curLead) return;
   var regNo=curLead.reg_no, now=new Date().toISOString();
-  var patch = flag ? {fu_rso_sent_at:now, last_contact_date:kpToday(), updated_at:now} : {fu_rso_sent_at:null, updated_at:now};
+  var sd=(el('eFuRsoDate')&&el('eFuRsoDate').value)||kpToday();
+  var patch = flag ? {fu_rso_sent_at:rsoTs(sd), last_contact_date:rsoMaxDay(curLead.last_contact_date,sd), updated_at:now} : {fu_rso_sent_at:null, updated_at:now};
   _sb.from('eigyo_leads').update(patch).eq('reg_no',regNo).then(function(r){
     if(r.error){ showMsg('dMsg','更新に失敗しました：'+r.error.message,'err'); return; }
     var done=function(){ showMsg('dMsg', flag?'フォローメール送信済みにしました（対応履歴に記録）':'未送信に戻しました','ok'); openDrawer(regNo); load(); refreshApptChip(); };
     if(!flag) return done();
     var me2=''; try{ me2=localStorage.getItem('thanksSender')||''; }catch(e){}
-    _sb.from('eigyo_notes').insert({reg_no:regNo, note_date:kpToday(), kind:'メール', author:me2||null, body:'料金改定・RSOのフォローメールを送付'}).then(done, done);
+    _sb.from('eigyo_notes').insert({reg_no:regNo, note_date:sd, kind:'メール', author:me2||null, body:'料金改定・RSOのフォローメールを送付'}).then(done, done);
   });
 }
 function _fuRsoQuery(q){
@@ -6747,7 +6759,7 @@ function loadSeminarList(){
     if(!regs.length){ done([],[],[]); return; }
     // ver.20261115.01: 支援者数・電話・最新の架電メモも取得（セミナー一覧から架電できるように）
     Promise.all([
-      _sb.from('eigyo_leads').select('reg_no,name,status,lead_rank,staff,supporter_count,tel,fu_rso_sent_at,no_mail').in('reg_no',regs),
+      _sb.from('eigyo_leads').select('reg_no,name,status,lead_rank,staff,supporter_count,tel,fu_rso_sent_at,no_mail,last_contact_date').in('reg_no',regs),
       _sb.from('eigyo_notes').select('reg_no,note_date,body,author,id,status_to').eq('kind','架電').in('reg_no',regs).order('note_date',{ascending:false}).order('id',{ascending:false}),
       // ver.20261207.01: 記入者が中林の対応履歴（種別は問わない）＝中林が対応済みの会社
       _sb.from('eigyo_notes').select('reg_no,note_date,kind,body,author,id').ilike('author','%中林%').in('reg_no',regs).order('note_date',{ascending:false}).order('id',{ascending:false})
@@ -6788,7 +6800,7 @@ function renderSeminarList(){
       : '<span class="sub" style="font-size:11px;">営業リスト未登録</span>';
     // ver.20261130.01: RSO案内文
     if(x.email) callHtml += '<div style="margin-top:4px;"><button class="btn btn-sm" onclick="semMailOpen('+d.indexOf(x)+')" style="white-space:nowrap;background:#faf5ff;border-color:#d6bcfa;color:#6b46c1;font-weight:700;">✉ RSO案内文</button>'
-        + (L&&L.fu_rso_sent_at?' <span class="sub" style="font-size:10.5px;color:#6b46c1;white-space:nowrap;">📨送付済 '+esc(semMd(String(L.fu_rso_sent_at).slice(0,10)))+'</span>':'')+'</div>';
+        + (L&&L.fu_rso_sent_at?' <span class="sub" style="font-size:10.5px;color:#6b46c1;white-space:nowrap;">📨送付済 <input type="date" value="'+esc(rsoDay(L.fu_rso_sent_at))+'" onchange="semRsoDate(\''+R+'\',this.value)" title="日付を変えるとすぐ保存します" style="font-size:10.5px;padding:0 2px;color:#6b46c1;"></span>':'')+'</div>';
     return '<tr style="border-bottom:1px solid var(--line);'+(absent?'opacity:.55;':'')+'">'
       + (all?'<td style="'+td+'white-space:nowrap;">'+esc(semMap[x.seminar_id]?semLabel(semMap[x.seminar_id]):x.seminar_id)+'</td>':'')
       + '<td class="sub" style="'+td+'white-space:nowrap;">'+esc(ds)+'</td>'
@@ -6930,6 +6942,7 @@ function semMailOpen(i){
     +   '<label class="sub">宛名</label><div><input id="smPerson" value="'+esc(person)+'" oninput="semMailRefresh()" style="width:180px;"> 様'+(ns.length>1?' <span class="sub" style="font-size:11px;">出席者：'+ns.map(function(n){ return '<a href="javascript:void(0)" onclick="el(\'smPerson\').value=\''+esc(n)+'\';semMailRefresh();">'+esc(n)+'</a>'; }).join('・')+'</span>':'')+'</div>'
     +   '<label class="sub">送信者</label><input id="smSender" value="'+esc(sender)+'" oninput="semMailRefresh()" style="width:120px;">'
     +   '<label class="sub">宛先</label><div><code>'+esc(x.email||'')+'</code> <button class="btn btn-sm" onclick="semCopy(\''+esc(x.email||'')+'\',\'宛先をコピーしました\')">コピー</button></div>'
+    +   '<label class="sub">送付日</label><div><input type="date" id="smDate" value="'+esc(kpToday())+'"> <span class="sub" style="font-size:11px;">記録するときの日付（前に送った分もこの日付で残せます）</span></div>'
     +   '<label class="sub">件名</label><div style="font-size:12px;">'+esc(SEM_RSO_SUBJECT)+' <button class="btn btn-sm" onclick="semCopy(SEM_RSO_SUBJECT,\'件名をコピーしました\')">コピー</button></div>'
     + '</div>'
     + '<textarea id="smBody" rows="16" style="width:100%;box-sizing:border-box;margin-top:8px;font-size:12.5px;padding:8px;border:1px solid var(--line);border-radius:8px;font-family:inherit;"></textarea>'
@@ -6946,16 +6959,27 @@ function semMailRefresh(){
 }
 function semMailMarkSent(){
   var x=_semMailCur; if(!x||!x._lead) return;
-  var now=new Date().toISOString(), td=today(), kind=el('smKind').value, sd=el('smSender').value.trim()||null;
+  var now=new Date().toISOString(), td=(el('smDate')&&el('smDate').value)||kpToday(), kind=el('smKind').value, sd=el('smSender').value.trim()||null;
   var rec={reg_no:x.reg_no, note_date:td, kind:'メール', author:sd, body:'セミナー後のRSO案内メールを送付（'+(kind==='miss'?'電話不通向け':'標準')+'）\n宛先：'+(x.email||'')+'（'+el('smPerson').value.trim()+'様）', status_to:null};
   _sb.from('eigyo_notes').insert(rec).then(function(r){
     if(r.error){ alert('保存エラー：'+r.error.message); return; }
-    _sb.from('eigyo_leads').update({fu_rso_sent_at:now, last_contact_date:td, updated_at:now}).eq('reg_no',x.reg_no).then(function(r2){
+    var lc=rsoMaxDay(x._lead.last_contact_date,td);
+    _sb.from('eigyo_leads').update({fu_rso_sent_at:rsoTs(td), last_contact_date:lc, updated_at:now}).eq('reg_no',x.reg_no).then(function(r2){
       if(r2.error){ alert('保存エラー：'+r2.error.message); return; }
-      _semRows.forEach(function(y){ if(y.reg_no===x.reg_no && y._lead) y._lead.fu_rso_sent_at=now; });
+      _semRows.forEach(function(y){ if(y.reg_no===x.reg_no && y._lead){ y._lead.fu_rso_sent_at=rsoTs(td); y._lead.last_contact_date=lc; } });
       if(typeof _PL!=='undefined') _PL.data=null;
       semMailClose(); autosaveToast('✓ RSO案内の送付を記録しました'); renderSeminarList();
     });
+  });
+}
+// ver.20261208.15: セミナー一覧の送付日を直接変える
+function semRsoDate(reg,d){
+  if(!reg||!d) return;
+  _sb.from('eigyo_leads').update({fu_rso_sent_at:rsoTs(d), updated_at:new Date().toISOString()}).eq('reg_no',reg).then(function(r){
+    if(r.error){ alert('保存エラー：'+r.error.message); return; }
+    _semRows.forEach(function(y){ if(y.reg_no===reg && y._lead) y._lead.fu_rso_sent_at=rsoTs(d); });
+    if(typeof _PL!=='undefined') _PL.data=null;
+    autosaveToast('✓ RSO送付日を '+semMd(d)+' にしました');
   });
 }
 // 表示中（絞り込み後）の会社の案内文をまとめて
