@@ -171,7 +171,7 @@ table.list tr:hover td { background:#f8fafc; }
   <aside class="side">
     <div class="brand">
       <h1>売上管理システム</h1>
-      <span class="ver">ver.20261104.01</span>
+      <span class="ver">ver.20261210.01</span>
     </div>
     <nav class="nav">
       <div class="nav-item active" data-page="dash" onclick="showPage('dash')"><span class="ic">📊</span><span class="txt">ダッシュボード</span></div>
@@ -1668,7 +1668,7 @@ function parseDrText(text) {
   if ((m = t.match(/≪(.+?)≫/))) r.sender = m[1].trim();
   if ((m = t.match(/登録支援機関名：（\s*(.+?)\s*）/))) r.org = stripNo(m[1]);
   if ((m = t.match(/所属機関名：(.+)/))) r.company = stripNo(m[1]);
-  if ((m = t.match(/在留資格・種別：(.+?)・(.+)/))) { r.visa = m[1].trim(); r.appType = m[2].trim(); }
+  if ((m = t.match(/在留資格・種別：(技術・人文知識・国際業務|.+?)・(.+)/))) { r.visa = m[1].trim(); r.appType = m[2].trim(); }
   else {
     if ((m = t.match(/在留資格：(.+)/))) r.visa = m[1].trim();
     if ((m = t.match(/種別：(.+)/))) r.appType = m[1].trim();
@@ -1698,8 +1698,11 @@ function parseDrText(text) {
     r.stampCount = parseInt(m[2], 10) || 1;
   }
   if ((m = t.match(/請求先：(.+)/))) r.billing = m[1].trim();
+  if ((m = t.match(/請求事業所：(.+)/))) r.billSite = m[1].trim();   // ver.20261210.01: 事業所ごとの請求先
+  if ((m = t.match(/請求書送付先：(.+)/))) r.billSend = m[1].trim();
   const ni = lines.findIndex(l => l.trim() === '■その他');
   if (ni >= 0) r.note = lines.slice(ni + 1).join(' ').trim();
+  if (r.billSend) r.note = ['請求書送付先:' + r.billSend, r.note].filter(Boolean).join(' ');
   return r;
 }
 
@@ -1790,6 +1793,7 @@ function importDr(messageId) {
     document.getElementById('f-company').value = companyN || '';
     document.getElementById('f-company').disabled = false;
     document.getElementById('f-client').value = billTo;
+    document.getElementById('f-dept').value = p.billSite || '';
     document.getElementById('f-decided').value = (msg.line_timestamp || '').slice(0, 10) || new Date().toISOString().slice(0, 10);
     document.getElementById('f-staff').value = msg.sent_by || p.sender || '';
     document.getElementById('f-memo').value = p.note || '';
@@ -1815,7 +1819,7 @@ async function savePendingFromDr(msg, p, orgN, companyN, billTo) {
   const now = new Date().toISOString();
   const rows = apps.map(name => ({
     id: genId('PEND'), decided_at: (msg.line_timestamp || '').slice(0, 10) || null,
-    support_org: orgN || '', client_name: billTo || '', company_name: companyN || '',
+    support_org: orgN || '', client_name: billTo || '', client_dept: p.billSite || null, company_name: companyN || '',
     applicant: name, item_name: itemName, unit_price: p.fee || 0, qty: 1,
     stamp_price: p.stampPrice || 0, stamp_qty: p.stampCount || 0,
     kb_price: kbForItem(orgN, itemName), tax_type: '10%',
@@ -1835,7 +1839,7 @@ function renderPending() {
   const st = document.getElementById('fPendStatus').value;
   const q = (document.getElementById('fPendSearch').value || '').trim().toLowerCase();
   let list = pendings.filter(x => !st || (x.status || '許可待ち') === st);
-  if (q) list = list.filter(x => [x.support_org, x.company_name, x.client_name, x.applicant, x.item_name].join(' ').toLowerCase().includes(q));
+  if (q) list = list.filter(x => [x.support_org, x.company_name, x.client_name, x.client_dept, x.applicant, x.item_name].join(' ').toLowerCase().includes(q));
   const waiting = pendings.filter(x => (x.status || '許可待ち') === '許可待ち');
   const wSum = waiting.reduce((a, x) => a + (x.unit_price || 0) * (x.qty || 1), 0);
   document.getElementById('pendingBadge').textContent = waiting.length ? `(${waiting.length})` : '';
@@ -1850,7 +1854,7 @@ function renderPending() {
       <td>${stt === '許可待ち' ? `<input type="checkbox" class="pend-chk" value="${esc(x.id)}">` : ''}</td>
       <td>${esc(x.decided_at || '')}</td>
       <td><div style="font-size:11px;color:var(--sub)">${esc(x.support_org || '')}</div>${esc(x.company_name || '')}</td>
-      <td>${esc(x.client_name || '')}</td>
+      <td>${esc(x.client_name || '')}${x.client_dept ? `<div style="font-size:11px;color:var(--sub)">${esc(x.client_dept)}</div>` : ''}</td>
       <td>${esc(x.applicant || '')}</td>
       <td>${x.applicant || x.case_id ? appStatusHtml(findCase(x.applicant, [x.company_name, x.client_name], x.case_id)) : '-'}</td>
       <td style="font-size:12px">${esc(x.item_name || '')}</td>
@@ -1882,7 +1886,7 @@ async function movePendingToSales(ids) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(approved)) { toast('日付は YYYY-MM-DD で入力してください'); return; }
   const groups = {};
   for (const x of rows) {
-    const key = [x.client_name || '', x.support_org || '', x.client_name === x.support_org ? '' : (x.company_name || '')].join('|');
+    const key = [x.client_name || '', x.support_org || '', x.client_name === x.support_org ? '' : (x.company_name || ''), x.client_dept || ''].join('|');   // ver.20261210.01: 事業所が違えば別の請求書
     (groups[key] = groups[key] || []).push(x);
   }
   const now = new Date().toISOString();
@@ -1900,11 +1904,11 @@ async function movePendingToSales(ids) {
       const companies_ = [...new Set(g.map(x => x.company_name).filter(Boolean))];
       const drIds = [...new Set(g.flatMap(x => (x.dr_message_id || '').split(',')).filter(Boolean))];
       const salePayload = {
-        id: saleId, client_name: g[0].client_name || '', support_org: g[0].support_org || '',
+        id: saleId, client_name: g[0].client_name || '', client_dept: g[0].client_dept || '', support_org: g[0].support_org || '',
         company_name: companies_.length === 1 ? companies_[0] : '（複数）',
         decided_at: approved, subtotal: c.subtotal, tax_amount: c.tax, total_amount: c.total, net_amount: c.net,
         is_kb: c.kb > 0, kb_price: 0, kb_qty: 0, kb_amount: c.kb, invoice_status: '未発行',
-        staff: g[0].staff || '', memo: '許可後請求から移動', dr_message_id: drIds.join(',') || null,
+        staff: g[0].staff || '', memo: g[0].client_dept ? ['許可後請求から移動', ...new Set(g.map(x => x.memo).filter(Boolean))].join(' ') : '許可後請求から移動', dr_message_id: drIds.join(',') || null,
         created_at: now, updated_at: now
       };
       const r = await fetch(`${SB_URL}/rest/v1/sales`, { method: 'POST', headers: sbHeaders(), body: JSON.stringify(salePayload) });
