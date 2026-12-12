@@ -7478,7 +7478,7 @@ try{
   window.addEventListener('unhandledrejection', function(ev){ __ofErr(ev && ev.reason, 'promise'); });
 }catch(_){}
 // ===== /エラー記録 =====
-var OFUSA_VERSION = 'ver.20261212.02';
+var OFUSA_VERSION = 'ver.20261212.03';
 var TOKUREI_CARD_DAYS = 21;   // ver.20261029.08: 期限の「⚖️ 特例期限」のカードと一覧に出す日数はここだけ（14日 → 21日）。起動直後にカードを描くので上に置く
 
 // ver.20260909.01: 「許可された在留期間」の選択肢（1ヶ月刻み・1ヶ月〜5年）＋その他。O-Link新規案件依頼の「現在の在留期間」と値の形式を統一し、intake流し込み値（例：1年6ヶ月）がそのまま一致・表示されるようにする
@@ -10984,6 +10984,7 @@ function _bnavSlotPick(){
   document.body.appendChild(ov);
 }
 var WHATS_NEW = [
+  { version:'ver.20261212.03', date:'2026-12-12', notify:true, part:false, items:['🤖 自動送付のあとの全体通知で、手で対応する人の名前のとなりに<b>案件名</b>も出るようにしました。']},
   { version:'ver.20261212.02', date:'2026-12-12', notify:false, part:false, items:['🤖 自動送付のあとの全体通知に、案件がもう完了・取下げになっている行を出さないようにしました（送り済みで手の対応が要らない行のため）。']},
   { version:'ver.20261212.01', date:'2026-12-12', notify:true, part:false, items:['🔔 ［🤖 自動送付の記録］のいちばん上に、<b>見張りの知らせ（直近3日）</b>が出るようにしました。自動取込やGmail取込が止まった、PDFができない、自動送付で送れなかった、<b>追完メールが12時間以上取り込まれていない</b>などが、時刻つきで並びます。何もなければ「ありません」と出ます。']},
   { version:'ver.20261211.14', date:'2026-12-11', notify:true, part:false, items:['📧 Gmail取込で、<b>② PDF化が終わったメール</b>は、<b>③ データ移動が終わるまで一覧に残る</b>ようにしました。PDF化のあとに［🔄 最新取得］を押したり画面を開き直したりしても、メールが消えて③が押せなくなることはありません。','✉️ 所属機関へ<b>メールで送るとき</b>、その会社に<b>メールアドレスがいくつか</b>登録されていれば、宛先の下に並ぶようにしました。押すと宛先に入り、もう一度押すと外れます（いくつでも選べます）。'] },
@@ -144409,7 +144410,7 @@ async function _nyAsRun(mode, since, slot){
       var d=items[ii];
       var lc=(cData||[]).find(function(c){ return c.id===d.caseId; });
       var base={ slot:slot, mode:mode, doc_type:type, doc_id:d.id, case_id:d.caseId, name:String(d.name||'') };
-      var manual=async function(reason){ out.manual++; var k=type+':'+d.id+':'+reason; if(window._nyAsManualSeen[k]) return; window._nyAsManualSeen[k]=1; _nyAsTodo(out, type, d.name, reason); await _nyAsLog(Object.assign({}, base, { status:'manual', reason:reason })); };
+      var manual=async function(reason){ out.manual++; var k=type+':'+d.id+':'+reason; if(window._nyAsManualSeen[k]) return; window._nyAsManualSeen[k]=1; _nyAsTodo(out, type, d.name, reason, lc&&lc.name); await _nyAsLog(Object.assign({}, base, { status:'manual', reason:reason })); };
       if(!lc){ await manual('案件が見つからない（削除された可能性）'); continue; }
       if(/^(完了|取り下げ|取下げ|不許可|却下)/.test(String(lc.status||''))){ await manual('案件のステータスが「'+lc.status+'」'); continue; }
       try{
@@ -144435,7 +144436,7 @@ async function _nyAsRun(mode, since, slot){
           await _nyAsSendKmt(type, d, lc, rooms, base, mode, out); continue;
         }
         await manual('公式アカウントもKMTも紐づいていない');
-      }catch(e){ out.failed++; _nyAsTodo(out, type, d.name, '送信エラー'); await _nyAsLog(Object.assign({}, base, { status:'failed', error:String((e&&e.message)||e).slice(0,500) })); }
+      }catch(e){ out.failed++; _nyAsTodo(out, type, d.name, '送信エラー', lc&&lc.name); await _nyAsLog(Object.assign({}, base, { status:'failed', error:String((e&&e.message)||e).slice(0,500) })); }
     }
   }
   try{ renderRecords(); }catch(e){} try{ renderShinsaList(); }catch(e){} try{ if(typeof renderCertList==='function') renderCertList(); }catch(e){}
@@ -144503,7 +144504,7 @@ async function _nyAsSendOfficial(type, d, lc, gs, base, mode, out){
     err=(r && r.error && (r.error.message||String(r.error))) || (r && r.data && r.data.error) || '';
   }catch(e){ err=String((e&&e.message)||e); }
   if(err){
-    out.failed++; _nyAsTodo(out, type, d.name, '送信エラー');
+    out.failed++; _nyAsTodo(out, type, d.name, '送信エラー', lc&&lc.name);
     await _sb.from('nyukan_auto_send_log').update({ status:'failed', error:String(err).slice(0,500) }).eq('id', logId);
     _lineLogSend({ caseId:lc.id, groupId:g.gid, groupName:g.gname, message:msg, source:'doc_auto', docType:type, docId:d.id, status:'failed', error:err });
     return;
@@ -144518,7 +144519,7 @@ async function _nyAsSendOfficial(type, d, lc, gs, base, mode, out){
 }
 async function _nyAsSendKmt(type, d, lc, rooms, base, mode, out){
   var cfg=_KMT_SEND_CFG[type];
-  var man=async function(reason){ out.manual++; var k=type+':'+d.id+':'+reason; if(window._nyAsManualSeen && window._nyAsManualSeen[k]) return; if(window._nyAsManualSeen) window._nyAsManualSeen[k]=1; _nyAsTodo(out, type, d.name, reason); await _nyAsLog(Object.assign({}, base, { route:'kmt', status:'manual', reason:reason })); };
+  var man=async function(reason){ out.manual++; var k=type+':'+d.id+':'+reason; if(window._nyAsManualSeen && window._nyAsManualSeen[k]) return; if(window._nyAsManualSeen) window._nyAsManualSeen[k]=1; _nyAsTodo(out, type, d.name, reason, lc&&lc.name); await _nyAsLog(Object.assign({}, base, { route:'kmt', status:'manual', reason:reason })); };
   if(!cfg){ await man('KMTの送り方が分からない'); return; }
   if(type==='shinsa'){ var fk=''; try{ fk=_feeKmtKindOf(d); }catch(e){} if(fk){ await man('支払の段の連絡（手動）'); return; } }
   var cands=_kmtBulkCands(rooms, d.name);
@@ -144544,7 +144545,7 @@ async function _nyAsSendKmt(type, d, lc, rooms, base, mode, out){
   if(lk.error) return;
   var logId=lk.data && lk.data[0] && lk.data[0].id;
   var res=await _kmtBulkSendOne(type, d.id, room, body, '', { deferReport:true });   // ver.20261210.02: 対応済はステータスのあとで（_nyAsAfter）
-  if(!res || !res.ok){ out.failed++; _nyAsTodo(out, type, d.name, 'KMT送信エラー'); await _sb.from('nyukan_auto_send_log').update({ status:'failed', error:String((res&&res.err)||'').slice(0,500) }).eq('id', logId); return; }
+  if(!res || !res.ok){ out.failed++; _nyAsTodo(out, type, d.name, 'KMT送信エラー', lc&&lc.name); await _sb.from('nyukan_auto_send_log').update({ status:'failed', error:String((res&&res.err)||'').slice(0,500) }).eq('id', logId); return; }
   out.sent++; _nyAsSentBy(out, type);
   await _sb.from('nyukan_auto_send_log').update({ status:'sent', error:(res.saveErr||res.kmtErr)?String((res.saveErr||'')+' '+(res.kmtErr||'')).slice(0,500):null }).eq('id', logId);
   await _nyAsAfter(type, d, lc);
@@ -144554,14 +144555,14 @@ async function _nyAsSendKmt(type, d, lc, rooms, base, mode, out){
 // ver.20261212: 案件のステータスが完了・取下げ等の行も出さない（もう送り済みで案件が終わっている行。対応済でないのは手数料の支払い待ちのため）
 var _NY_AS_NOTODO=/^(送付済みの記録がある|送る直前に、手で送られていた|案件のステータスが「.*」)$/;
 var _NY_AS_TLBL={ rec:'受付番号', shinsa:'審査完了', cert:'認定証明書' };
-function _nyAsTodo(out, type, name, reason){ if(_NY_AS_NOTODO.test(String(reason||''))) return; (out.todo=out.todo||[]).push({ t:type, n:String(name||''), r:String(reason||'') }); }
+function _nyAsTodo(out, type, name, reason, cname){ if(_NY_AS_NOTODO.test(String(reason||''))) return; (out.todo=out.todo||[]).push({ t:type, n:String(name||''), r:String(reason||''), c:String(cname||'') }); }   // ver.20261212.03: c＝案件名
 function _nyAsSentBy(out, type){ var b=out.by||(out.by={}); b[type]=(b[type]||0)+1; }
 function _nyAsNotice(slot, res){
   var h=parseInt(String(slot).slice(11,13),10);
   var by=res.by||{}, parts=[];
   ['rec','shinsa','cert'].forEach(function(k){ if(by[k]) parts.push(_NY_AS_TLBL[k]+by[k]); });
   var todo=res.todo||[];
-  var lines=todo.slice(0,15).map(function(x){ return '・'+(_NY_AS_TLBL[x.t]||x.t)+'　'+x.n+'　→ '+x.r; });
+  var lines=todo.slice(0,15).map(function(x){ return '・'+(_NY_AS_TLBL[x.t]||x.t)+'　'+x.n+(x.c?('　［'+x.c+'］'):'')+'\n　　→ '+x.r; });
   if(todo.length>15) lines.push('・ほか '+(todo.length-15)+'件');
   var msg='お疲れさまです。\n'+h+'時の回の自動取込・自動送付が終わりました。\n'
     +'送付 '+(res.sent||0)+'件'+(parts.length?('（'+parts.join('・')+'）'):'')+'\n'
