@@ -7478,7 +7478,7 @@ try{
   window.addEventListener('unhandledrejection', function(ev){ __ofErr(ev && ev.reason, 'promise'); });
 }catch(_){}
 // ===== /エラー記録 =====
-var OFUSA_VERSION = 'ver.20261211.14';
+var OFUSA_VERSION = 'ver.20261212.01';
 var TOKUREI_CARD_DAYS = 21;   // ver.20261029.08: 期限の「⚖️ 特例期限」のカードと一覧に出す日数はここだけ（14日 → 21日）。起動直後にカードを描くので上に置く
 
 // ver.20260909.01: 「許可された在留期間」の選択肢（1ヶ月刻み・1ヶ月〜5年）＋その他。O-Link新規案件依頼の「現在の在留期間」と値の形式を統一し、intake流し込み値（例：1年6ヶ月）がそのまま一致・表示されるようにする
@@ -10984,6 +10984,7 @@ function _bnavSlotPick(){
   document.body.appendChild(ov);
 }
 var WHATS_NEW = [
+  { version:'ver.20261212.01', date:'2026-12-12', notify:true, part:false, items:['🔔 ［🤖 自動送付の記録］のいちばん上に、<b>見張りの知らせ（直近3日）</b>が出るようにしました。自動取込やGmail取込が止まった、PDFができない、自動送付で送れなかった、<b>追完メールが12時間以上取り込まれていない</b>などが、時刻つきで並びます。何もなければ「ありません」と出ます。']},
   { version:'ver.20261211.14', date:'2026-12-11', notify:true, part:false, items:['📧 Gmail取込で、<b>② PDF化が終わったメール</b>は、<b>③ データ移動が終わるまで一覧に残る</b>ようにしました。PDF化のあとに［🔄 最新取得］を押したり画面を開き直したりしても、メールが消えて③が押せなくなることはありません。','✉️ 所属機関へ<b>メールで送るとき</b>、その会社に<b>メールアドレスがいくつか</b>登録されていれば、宛先の下に並ぶようにしました。押すと宛先に入り、もう一度押すと外れます（いくつでも選べます）。'] },
   { version:'ver.20261211.13', date:'2026-12-11', notify:true, part:false, items:['🎓 技人国の案件で、学歴・職歴の書類はどれか1つでよいので、自動で「不要」にします。<b>卒業証明書</b>に👤✓を付けると<b>在職証明書</b>が、<b>在職証明書</b>に👤✓を付けると<b>卒業証明書・成績証明書</b>が自動で不要になります。','👤✓を外すと、自動でつけた「不要」だけが元に戻ります（手で付けた「不要」はそのままです）。'] },
   { version:'ver.20261211.12', date:'2026-12-11', notify:true, part:true, items:['🏷️ パートの方ご依頼の<b>申請対応</b>で、案件名の左に<b>申請種別（認定・変更・更新）</b>を出しました。色は案件一覧と同じです（認定＝青／更新＝緑／変更＝オレンジ）。'] },
@@ -144589,6 +144590,9 @@ async function _nyAsLogOpen(slot){
     var lg=[];
     if(slot){ var lr=await _sb.from('nyukan_auto_send_log').select('*').eq('slot',slot).order('id',{ascending:true}).limit(1000); lg=lr.data||[]; }
     var run=runs.find(function(r){ return r.slot===slot; })||{};
+    // ver.20261212.01: 見張りの知らせ（直近3日）。サーバーが平日8〜20時に15分ごとに点検して残したもの
+    var alR=await _sb.from('nyukan_auto_alerts').select('created_at,kind,message').gte('created_at', new Date(Date.now()-3*86400000).toISOString()).order('created_at',{ascending:false}).limit(30);
+    var alerts=alR.data||[];
     var modeLbl={off:'⏸ 止めています',dry:'🧪 試運転（送らずに記録だけ）',live:'✅ 本番（実際に送る）'}[cfg.send_mode]||String(cfg.send_mode||'');
     var tLbl={rec:'申請記録',shinsa:'審査完了',cert:'認定証明書'}, rLbl={line:'LINE',cw:'Chatwork',slack:'Slack',wa:'WhatsApp',kmt:'KMT'};
     var grp={ sent:[], dry:[], failed:[], manual:[] };
@@ -144607,6 +144611,7 @@ async function _nyAsLogOpen(slot){
     var res=run.result||{};
     var h='<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><div style="font-size:16px;font-weight:900;color:#13234a;">🤖 入管記録の自動送付の記録</div><span style="font-size:12px;padding:3px 9px;border-radius:99px;background:#f1f5f9;font-weight:700;">'+esc(modeLbl)+'</span><button onclick="document.getElementById(\'nyAsLogModal\').remove()" style="margin-left:auto;border:none;background:#f1f5f9;border-radius:6px;padding:5px 10px;cursor:pointer;">閉じる</button></div>';
     h+='<div style="font-size:12px;color:#64748b;margin-top:4px;">平日 8・11・13・16・19時（祝日は休み）に、開いている案シスのうち1台が受け持ちます。「手に残した」行は、今までどおり手で対応してください。</div>';
+    h+=_nyAsAlertsHtml(alerts, esc);
     if(!runs.length){ h+='<div style="margin-top:14px;color:#64748b;">まだ記録がありません。</div>'; box.innerHTML=h; return; }
     h+='<div style="margin-top:10px;"><select onchange="_nyAsLogOpen(this.value)" style="font-size:13px;padding:5px 8px;border-radius:6px;border:1px solid #cbd5e1;">'+runs.map(function(r){ var rs=r.result||{}; return '<option value="'+esc(r.slot)+'"'+(r.slot===slot?' selected':'')+'>'+esc(r.slot)+'時の回（'+({dry:'試運転',live:'本番'}[r.mode]||r.mode||'')+'・送付'+(rs.sent||0)+'／予定'+(rs.dry||0)+'／手'+(rs.manual||0)+'／待ち'+(rs.wait||0)+(rs.failed?'／失敗'+rs.failed:'')+'）</option>'; }).join('')+'</select>';
     h+='<span style="font-size:12px;color:#64748b;margin-left:8px;">受け持ち：'+esc(run.claimed_by||'')+'　'+(run.finished_at?'終了 '+esc(new Date(run.finished_at).toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'})):'実行中')+(res.wait?'　／ 待ち（PDF・決済リンク待ちなど）'+res.wait+'件':'')+'</span></div>';
@@ -144614,6 +144619,21 @@ async function _nyAsLogOpen(slot){
     if(!lg.length) h+='<div style="margin-top:14px;color:#64748b;">この回は、新しく送る行も手に残す行もありませんでした（手に残す行は、同じ理由なら1日1回だけ記録しています）。</div>';
     box.innerHTML=h;
   }catch(e){ box.innerHTML='<div style="color:#dc2626;">読み込めませんでした：'+esc((e&&e.message)||e)+'</div>'; }
+}
+// ver.20261212.01: 見張りの知らせの欄（［🤖 自動送付の記録］のいちばん上）
+var _NY_AS_ALBL={ ingest_stop:'自動取込が止まっている', gas_stop:'Gmail取込（GAS）が止まっている', gas_slow:'Gmail取込（GAS）が重い', pdf_stuck:'PDFができない', send_failed:'自動送付で送れなかった', send_stuck:'送る途中で止まった', tsuikan_stuck:'追完メールが取り込まれていない' };
+function _nyAsAlertsHtml(alerts, esc){
+  var h='<div style="margin-top:12px;border:1px solid '+(alerts.length?'#fecaca':'#bbf7d0')+';background:'+(alerts.length?'#fef2f2':'#f0fdf4')+';border-radius:10px;padding:10px 12px;">'
+    +'<div style="font-weight:800;color:'+(alerts.length?'#b91c1c':'#15803d')+';">🔔 見張りの知らせ（直近3日）'+(alerts.length?('　'+alerts.length+'件'):'：ありません')+'</div>'
+    +'<div style="font-size:11.5px;color:#64748b;margin-top:2px;">平日 8〜20時に15分ごとに点検しています（取込・Gmail取込・PDF・自動送付・追完の取込漏れ）。同じ知らせは3時間に1回です。</div>';
+  if(alerts.length){
+    h+='<table style="width:100%;border-collapse:collapse;font-size:12px;margin-top:6px;">'+alerts.map(function(a){
+      var k=String(a.kind||''), lbl=_NY_AS_ALBL[k] || (/^send_noone/.test(k)?'自動送付の回を受け持つ画面がない':k);
+      var t=new Date(a.created_at).toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
+      return '<tr style="border-top:1px solid #fde2e2;vertical-align:top;"><td style="padding:5px 6px;white-space:nowrap;color:#475569;">'+esc(t)+'</td><td style="padding:5px 6px;white-space:nowrap;font-weight:700;">'+esc(lbl)+'</td><td style="padding:5px 6px;color:#334155;">'+esc(a.message||'')+'</td></tr>';
+    }).join('')+'</table>';
+  }
+  return h+'</div>';
 }
 setTimeout(function(){ try{ _nyAsTick(); }catch(e){} }, 30000);
 setInterval(function(){ try{ _nyAsTick(); }catch(e){} }, 60000);
