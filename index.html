@@ -7479,7 +7479,7 @@ try{
   window.addEventListener('unhandledrejection', function(ev){ __ofErr(ev && ev.reason, 'promise'); });
 }catch(_){}
 // ===== /エラー記録 =====
-var OFUSA_VERSION = 'ver.20261214.09';
+var OFUSA_VERSION = 'ver.20261214.10';
 var TOKUREI_CARD_DAYS = 21;   // ver.20261029.08: 期限の「⚖️ 特例期限」のカードと一覧に出す日数はここだけ（14日 → 21日）。起動直後にカードを描くので上に置く
 
 // ver.20260909.01: 「許可された在留期間」の選択肢（1ヶ月刻み・1ヶ月〜5年）＋その他。O-Link新規案件依頼の「現在の在留期間」と値の形式を統一し、intake流し込み値（例：1年6ヶ月）がそのまま一致・表示されるようにする
@@ -11001,6 +11001,7 @@ function _bnavSlotPick(){
   document.body.appendChild(ov);
 }
 var WHATS_NEW = [
+  { version:'ver.20261214.10', date:'2026-12-14', notify:true, part:false, items:['📥 <b>入管メールの自動取込を広げました</b>：案件が決まらない受付番号・審査完了・認定証明書のメールも、<b>紐づけなしで入管記録に自動で入り、PDFも自動</b>で作ります。<b>追完依頼・申請内容等も自動で要追完/指摘に入り</b>、PDFも自動です（紐づけ・★要追完・指摘カードは今までどおり手で）。紐づけ待ちの行は、自動送付のあとの全体通知に「紐づけ待ち」と出ます。追完は、受付番号と氏名が合う案件があれば「候補」ボタンが出るので、押すと紐づけられます。']},
   { version:'ver.20261214.09', date:'2026-12-14', notify:true, part:false, items:[
     '💴 雇用条件の手当に<b>「単価（合計に含めない）」</b>のチェックを付けました。夜勤手当「1回7,000円」のような1回・1日あたりの手当にチェックすると、<b>合計月給・税金・社会保険料・手取り・時間換算額・最低賃金の判定</b>に入れません（Saysayの1-6号と同じ）。付け外しするとその場で計算し直します',
     '🛡️ 所属機関を保存したとき、<b>開いたあとにSaysayなどで保存された雇用条件・会社の情報を古い内容に戻してしまう</b>ことがあったのを直しました。保存の直前に最新の内容を読み直し、<b>こちらで直したところだけ</b>を保存します（ほかで変わっていたときはお知らせが出ます）',
@@ -145049,6 +145050,7 @@ async function _nyAsRun(mode, since, slot){
       }catch(e){ out.failed++; _nyAsTodo(out, type, d.name, '送信エラー', lc&&lc.name); await _nyAsLog(Object.assign({}, base, { status:'failed', error:String((e&&e.message)||e).slice(0,500) })); }
     }
   }
+  try{ await _nyAsUnlinkedTodo(out, mode, slot, since); }catch(e){ console.warn('[自動送付] 紐づけ待ちの確認', e); }
   try{ renderRecords(); }catch(e){} try{ renderShinsaList(); }catch(e){} try{ if(typeof renderCertList==='function') renderCertList(); }catch(e){}
   try{ _updateNyukanCounts(); }catch(e){}
   return out;
@@ -145164,7 +145166,7 @@ async function _nyAsSendKmt(type, d, lc, rooms, base, mode, out){
 //   「送付済みの記録がある」「送る直前に手で送られていた」は手間がかからないので出さない。同じ行・同じ理由は1日1回だけ（_nyAsManualSeen）
 // ver.20261212: 案件のステータスが完了・取下げ等の行も出さない（もう送り済みで案件が終わっている行。対応済でないのは手数料の支払い待ちのため）
 var _NY_AS_NOTODO=/^(送付済みの記録がある|送る直前に、手で送られていた|案件のステータスが「.*」)$/;
-var _NY_AS_TLBL={ rec:'受付番号', shinsa:'審査完了', cert:'認定証明書' };
+var _NY_AS_TLBL={ rec:'受付番号', shinsa:'審査完了', cert:'認定証明書', tsuikan:'追完' };
 function _nyAsTodo(out, type, name, reason, cname){ if(_NY_AS_NOTODO.test(String(reason||''))) return; (out.todo=out.todo||[]).push({ t:type, n:String(name||''), r:String(reason||''), c:String(cname||'') }); }   // ver.20261212.03: c＝案件名
 function _nyAsSentBy(out, type){ var b=out.by||(out.by={}); b[type]=(b[type]||0)+1; }
 function _nyAsNotice(slot, res){
@@ -145179,6 +145181,32 @@ function _nyAsNotice(slot, res){
     +'手動対応 '+todo.length+'件 があります。紐づけ・対応をお願いいたします。\n\n'+lines.join('\n');
   // 受け持った画面にも、ほかの画面と同じくリアルタイムの通知で出る（ここでは出さない：二重に出さないため）
   _sb.from('notices').insert({ message:msg, sent_by:'🤖 自動送付', notice_type:'nyukan_auto_send' }).then(function(r){ if(r.error) console.warn('[自動送付] notice', r.error.message); });
+}
+// ver.20261214: 自動取込で「紐づけなし」で入れた行（入管記録の3種類・追完）を、全体通知に「紐づけ待ち」として出す（同じ行は1日1回・記録にも残す）
+async function _nyAsUnlinkedTodo(out, mode, slot, since){
+  var R='案件に紐づいていない（紐づけ待ち）';
+  var tabs=[['rec','receipt_archive'],['shinsa','shinsa_archive'],['cert','cert_archive']];
+  for(var i=0;i<tabs.length;i++){
+    var r=await _sb.from(tabs[i][1]).select('id,name').is('case_id',null).eq('reported',false).gte('created_at', since).limit(200);
+    (r.data||[]).forEach(function(x){ x._t=tabs[i][0]; });
+    for(var j=0;j<(r.data||[]).length;j++){
+      var x=r.data[j], k=x._t+':'+x.id+':'+R;
+      if(window._nyAsManualSeen && window._nyAsManualSeen[k]) continue;
+      if(window._nyAsManualSeen) window._nyAsManualSeen[k]=1;
+      out.manual++; _nyAsTodo(out, x._t, x.name, R, '');
+      await _nyAsLog({ slot:slot, mode:mode, doc_type:x._t, doc_id:String(x.id), case_id:null, name:String(x.name||''), status:'manual', reason:R });
+    }
+  }
+  var R2='追完：案件に紐づいていない（要追完/指摘で紐づけ）';
+  var t=await _sb.from('tsuikan_mails').select('id,mail_data->>name,mail_data->>linkedCase,mail_data->>_done').eq('mail_data->>_autoIngested','true').gte('updated_at', new Date(Date.now()-14*86400000).toISOString()).limit(200);
+  for(var m=0;m<(t.data||[]).length;m++){
+    var y=t.data[m]; if(y.linkedCase || y._done==='true') continue;
+    var k2='tsuikan:'+y.id+':'+R2;
+    if(window._nyAsManualSeen && window._nyAsManualSeen[k2]) continue;
+    if(window._nyAsManualSeen) window._nyAsManualSeen[k2]=1;
+    out.manual++; _nyAsTodo(out, 'tsuikan', y.name, R2, '');
+    await _nyAsLog({ slot:slot, mode:mode, doc_type:'tsuikan', doc_id:String(y.id), case_id:null, name:String(y.name||''), status:'manual', reason:R2 });
+  }
 }
 function _nyAsSlotOfTime(iso){ var d=new Date(new Date(iso||Date.now()).getTime()+9*3600000), h=d.getUTCHours(), hs=NY_AS_HOURS.filter(function(x){ return x<=h; }); return hs.length ? d.toISOString().slice(0,10)+' '+('0'+hs[hs.length-1]).slice(-2) : ''; }
 function _nyAsCoNorm(v){ var t=String(v||''); try{ t=t.normalize('NFKC'); }catch(e){} return t.replace(/株式会社|有限会社|合同会社|一般社団法人|協同組合|\(株\)|\(有\)|[\s　・()（）「」\[\]【】]/g,'').replace(/(本社|工場|支店|営業所).*$/,'').toLowerCase(); }
@@ -145207,7 +145235,7 @@ async function _nyAsLogOpen(slot){
     var alR=await _sb.from('nyukan_auto_alerts').select('created_at,kind,message').gte('created_at', new Date(Date.now()-3*86400000).toISOString()).order('created_at',{ascending:false}).limit(30);
     var alerts=alR.data||[];
     var modeLbl={off:'⏸ 止めています',dry:'🧪 試運転（送らずに記録だけ）',live:'✅ 本番（実際に送る）'}[cfg.send_mode]||String(cfg.send_mode||'');
-    var tLbl={rec:'申請記録',shinsa:'審査完了',cert:'認定証明書'}, rLbl={line:'LINE',cw:'Chatwork',slack:'Slack',wa:'WhatsApp',kmt:'KMT'};
+    var tLbl={rec:'申請記録',shinsa:'審査完了',cert:'認定証明書',tsuikan:'追完'}, rLbl={line:'LINE',cw:'Chatwork',slack:'Slack',wa:'WhatsApp',kmt:'KMT'};
     var grp={ sent:[], dry:[], failed:[], manual:[] };
     lg.forEach(function(x){ var st=x.status==='sending'?'failed':x.status; (grp[st]||(grp[st]=[])).push(x); });
     window._nyAsLogCases={}; lg.forEach(function(x){ window._nyAsLogCases[x.id]=x.case_id; });
@@ -181577,6 +181605,11 @@ function tsuikanUndoAdd(id){
 }
 function renderTsuikanLinkUI(m){
   var h='<div style="margin-top:8px;">';
+  // ver.20261214: 自動取込の追完は、受付番号＋氏名で1件に決まった案件を「候補」として出す（押すと紐づけ）
+  try{
+    var _sg=m && m._suggestCase ? (cData||[]).find(function(c){ return c.id===m._suggestCase; }) : null;
+    if(_sg) h+='<div style="margin-bottom:6px;font-size:12px;"><span style="color:#64748b;">候補（受付番号＋氏名が一致）：</span><button type="button" data-mid="'+m.id+'" data-cid="'+_sg.id+'" onclick="tsuikanLinkCase(this.dataset.mid,this.dataset.cid)" style="padding:3px 10px;border:1px solid #16a34a;background:#f0fdf4;color:#166534;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer;">'+esc(getDisplayName(_sg))+(_sg.name?('（'+esc(_sg.name)+'）'):'')+' に紐づける</button></div>';
+  }catch(e){}
   h+='<div style="display:flex;gap:6px;">';
   h+='<input type="text" data-mid="'+m.id+'" placeholder="申請番号・氏名・会社名で検索..." oninput="tsuikanSearchCase(this.dataset.mid,this.value)" style="flex:1;padding:6px 10px;border:1px solid var(--gray-200);border-radius:6px;font-size:12px;">';
   h+='</div>';
