@@ -1167,6 +1167,13 @@ var WHATS_NEW = [
     version: 'ver.20261214.05',
     date: '2026-12-14',
     items: [
+      '📅 進捗報告に<b>「今日の分だけ」</b>ボタンを付けました。「作業終了して報告」を押し忘れた日があっても、<b>今日0時からの分だけ</b>を集計して表示します（「🔄 今の集計を見る」で元に戻ります）'
+    ]
+  },
+  {
+    version: 'ver.20261214.05',
+    date: '2026-12-14',
+    items: [
       '📂 <b>国交省の受入経験「有」の会社は、就労管理システムの書類を国交省フォルダに入れてからでないと「準備中(ナンバリング済み)」へ進めなくなりました</b>（カードを動かす・カードの保存・詳細画面のステータス、どれでも同じ）。見るのは <b>2. 建設業許可</b>・<b>3. 標準報酬決定通知書</b>・<b>システム画面</b>（■4 の④〜⑰のスクショ）の3つです',
       '🤖 足りないときは、何が足りないかと国交省フォルダへのリンクが出ます。入れたら［🔄 もう一度確かめる］でそのまま進みます。Claudeに頼むときは、就労管理システムの「計画確認」を開いて「自動格納して」'
     ]
@@ -6881,7 +6888,8 @@ async function loadDaily(){
     +'<label style="font-size:12px;color:#475569;font-weight:700;">👤 担当</label>'
     +'<select id="dailyStaff" onchange="_dailyStaffChanged()" style="padding:6px 10px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px;">'+staffOptions+'</select>'
     +'<div id="dailyShiftLabel" style="font-size:12px;color:#64748b;margin-left:6px;"></div>'
-    +'<button class="btn" style="margin-left:auto;" onclick="_dailyGenerate()">🔄 今の集計を見る</button>'
+    +'<button class="btn" style="margin-left:auto;" onclick="window._dailyTodayOnly=false;_dailyGenerate()">🔄 今の集計を見る</button>'
+    +'<button class="btn" id="dailyTodayBtn" style="background:#eff6ff;color:#1d4ed8;border:1px solid #93c5fd;font-weight:800;" onclick="window._dailyTodayOnly=true;_dailyGenerate()" title="「作業終了して報告」を押し忘れた日があっても、今日（0時〜今）の分だけを集計します">📅 今日の分だけ</button>'
     +'<button class="btn" onclick="_dailyToggleHistory()">📜 過去の報告を見る</button>'
     +'<button class="btn" style="background:#16a34a;color:#fff;font-weight:800;" onclick="_dailyEndShift()">🏁 作業終了して報告</button>'
     +'</div>'
@@ -7088,8 +7096,17 @@ async function _dailyGenerate(){
   try{
     var shiftStartIso = await _getShiftStart(staffFilter);
     var nowIso = new Date().toISOString();
+    // ver.20261214.05: 「📅 今日の分だけ」…報告の押し忘れがあっても、今日0時（日本時間）からの分だけを集計する
+    var _todayOnly=!!window._dailyTodayOnly;
+    if(_todayOnly){
+      var _t0=new Date(_jstTodayStr()+'T00:00:00+09:00').toISOString();
+      if(new Date(shiftStartIso).getTime() < new Date(_t0).getTime()) shiftStartIso=_t0;
+    }
+    var tb=document.getElementById('dailyTodayBtn'); if(tb){ tb.style.background=_todayOnly?'#1d4ed8':'#eff6ff'; tb.style.color=_todayOnly?'#fff':'#1d4ed8'; }
     var lbl=document.getElementById('dailyShiftLabel');
-    if(lbl) lbl.textContent='集計期間: '+_fmtShiftDt(shiftStartIso)+' 〜 現在（日付をまたいでも「作業終了して報告」を押すまでカウントを続けます）';
+    if(lbl) lbl.innerHTML=_todayOnly
+      ? '<b style="color:#1d4ed8;">📅 今日の分だけ表示中</b>　集計期間: '+esc(_fmtShiftDt(shiftStartIso))+' 〜 現在（「🔄 今の集計を見る」で元に戻ります）'
+      : esc('集計期間: '+_fmtShiftDt(shiftStartIso)+' 〜 現在（日付をまたいでも「作業終了して報告」を押すまでカウントを続けます）');
     var ninteiStartIso = await _getNinteiStart(staffFilter, shiftStartIso);
     window._dailyNinteiStart = ninteiStartIso;
     var d = await _dailyCollect(shiftStartIso, nowIso, staffFilter, ninteiStartIso);
