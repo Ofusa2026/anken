@@ -11001,6 +11001,7 @@ function _bnavSlotPick(){
   document.body.appendChild(ov);
 }
 var WHATS_NEW = [
+  { version:'ver.20261215.02', date:'2026-12-15', notify:true, part:false, items:['📥 <b>受信トレイから案件登録するとき、案件名を自動で作る</b>ようにしました。基本の形 <b>【第N弾】会社名（変更・ベトナム1名）</b>にそろえ、<b>弾の番号</b>は同じ登録支援機関・同じ会社のこれまでの案件から自動で数えます。特定技能2号・特定活動・技人国・家族滞在は頭に【特定技能2号】などが付きます。','🏷️ アイデム・アイデム(自前)・KMT・KMT(82)・JAMは、それぞれの決まった形のため<b>送られてきた案件名のまま</b>です。受信トレイの詳細の「案件名」に、登録される名前が出ます。']},
   { version:'ver.20261215.03', date:'2026-12-15', notify:true, part:false, items:[
     '💴 雇用条件の<b>手取り</b>を、<b>支払概算額 − 控除合計</b>で出すようにしました（1-6号の書類・Saysayと同じ）。これまでは手当を全部足した給与から出していたので、手取りを「支払概算額−控除」に直して保存しても、<b>手当込みの額に戻ってしまう</b>ことがありました',
     '支払概算額が空の雇用条件は、これまでどおり手当込みの給与から手取りを出します。手取りを手で別の額にしてある雇用条件は変えません',
@@ -126684,7 +126685,7 @@ function renderIntakeList() {
       ['依頼受領日', d.receipt_date],['大房担当MG', d.team],['希望在留資格', d.desired_status],
       ['希望する在留期間', d.hoped_stay_period],   // ver.20260915.07
       ['申請種別', d.app_type],['受入経験', d.accept_exp],['申請分野', d.applicant_field],
-      ['案件名', d.case_name],['企業名', d.company],['国籍', d.nationality],
+      ['案件名', (function(){ var a=_intakeAutoCaseName(d); return (a && a!==d.case_name) ? a+'　（送られてきた名前：'+(d.case_name||'')+'）' : d.case_name; })()],['企業名', d.company],['国籍', d.nationality],
       ['現在の在留資格', d.residence_status],['在留期限', d.expire],['特例期間', d.tokurei_date],
       ['一時帰国日', d.temp_return],['特定技能通算期間', (d.cumulative_stay_year!=null||d.cumulative_stay_month!=null)?(d.cumulative_stay_year||0)+'年'+(d.cumulative_stay_month||0)+'ヶ月':''],['技能実習修了日/卒業予定', d.completion_date],
       ['支援委託費', d.support_fee ? d.support_fee+'円' : ''],
@@ -127722,7 +127723,7 @@ function _showIntakeDuplicateModal(d, duplicates) {
   h += '<div style="font-size:11px;font-weight:700;color:#2563eb;margin-bottom:6px;">📥 受信トレイから新規登録する案件</div>';
   h += '<div style="font-size:13px;font-weight:700;">'+esc(d.applicant||'')+'</div>';
   h += '<div style="font-size:11px;color:#6b7280;margin-top:2px;">'+esc(d.app_type||'')+'　'+esc(d.company||'')+'　'+esc(d.agency_name||'')+'</div>';
-  if(d.case_name) h += '<div style="font-size:11px;color:#374151;margin-top:2px;">📁 '+esc(d.case_name)+'</div>';
+  if(d.case_name) h += '<div style="font-size:11px;color:#374151;margin-top:2px;">📁 '+esc(_intakeAutoCaseName(d))+'</div>';
   h += '</div>';
 
   // 既存案件一覧
@@ -128908,6 +128909,59 @@ async function _soSdDelete(id){
   _soSdRender(true);
 }
 
+// ===== ver.20261215.02: 受信トレイから案件にするときの案件名を自動で作る =====
+//   基本の形（①）：【第N弾】会社名（変更・ベトナム1名）。2〜5の形（_区切り・スペース区切りなど）もこの形にそろえる
+//   自分たちのルールがある登録支援機関（⑥）は、送られてきた案件名をそのまま使う＝ CASE_NAME_OWN_RULE_ORGS の1箇所だけ
+//   弾の番号：同じ登録支援機関・同じ会社の案件名の【第N弾】のいちばん大きい番号＋1（送られてきた番号のほうが大きければそちら）
+//   同じ依頼（同じ機関・会社・送られた案件名・受信日）の人は同じ案件名にする（_autoCnBatch に覚える／登録ずみの案件があればその名前）
+//   作れない（会社名か申請種別が空）ときは、今までどおり送られてきた案件名
+var CASE_NAME_OWN_RULE_ORGS = ['株式会社アイデム','株式会社アイデム(自前)','株式会社KMT','株式会社KMT(82)','株式会社JAM'];
+var _autoCnBatch = {};
+function _cnNorm(v){ return String(v||'').replace(/[\s　]/g,''); }
+function _cnDanNum(name){
+  var z='０１２３４５６７８９', kan={'一':1,'二':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9,'十':10};
+  var m=String(name||'').match(/第\s*([0-9０-９]+|[一二三四五六七八九十]+)\s*弾/); if(!m) return 0;
+  var t=m[1]; if(kan[t]) return kan[t];
+  var n=parseInt(t.replace(/[０-９]/g,function(c){ return z.indexOf(c); }),10); return isNaN(n)?0:n;
+}
+function _cnPrefix(ds){
+  ds=String(ds||'');
+  if(/特定技能\s*2号|特定技能２号/.test(ds)) return '【特定技能2号】';
+  if(/特定活動|インターン/.test(ds)) return '【特定活動】';
+  if(/技術・人文|技人国/.test(ds)) return '【技人国】';
+  if(/家族滞在/.test(ds)) return '【家族滞在】';
+  return '';
+}
+function _intakeBatchKey(d){ return [d.agency_name||'', _cnNorm(d.company), _cnNorm(d.case_name), String(d.received_at||'').slice(0,10)].join('|'); }
+function _intakeAutoCaseName(d){
+  d=d||{}; var sent=d.case_name||d.applicant||'';
+  try{
+    if(CASE_NAME_OWN_RULE_ORGS.indexOf(String(d.agency_name||'').trim())>=0) return sent;
+    var co=String(d.company||'').trim(), at=String(d.app_type||'').trim();
+    if(!co || !/^(変更|更新|認定)$/.test(at)) return sent;
+    var key=_intakeBatchKey(d);
+    if(_autoCnBatch[key]) return _autoCnBatch[key];
+    var rows=(typeof intakeData!=='undefined'?intakeData:[]).filter(function(x){ return _intakeBatchKey(x)===key; });
+    if(!rows.length) rows=[d];
+    // 同じ依頼の人がもう案件になっていれば、その案件名
+    var done=rows.map(function(x){ return x.case_id && (cData||[]).find(function(c){ return c.id===x.case_id; }); }).filter(Boolean)[0];
+    if(done && done.name){ _autoCnBatch[key]=done.name; return done.name; }
+    var nats=[], ppl={};
+    rows.forEach(function(x){ var n=String(x.nationality||'').replace(/人$/,'').replace('ミヤンマー','ミャンマー').trim(); if(n && n!=='その他' && nats.indexOf(n)<0) nats.push(n); ppl[_cnNorm(x.applicant)||x.id]=1; });
+    var cnt=Object.keys(ppl).length||1;
+    // 弾の番号：同じ機関・同じ会社の案件名からいちばん大きい番号
+    var coId=d._pickedCompanyId||'', nco=_cnNorm(co), max=0;
+    (cData||[]).forEach(function(c){
+      if(String(c.org||'')!==String(d.agency_name||'')) return;
+      var same=(coId && (c.companyId||c.company_id)===coId) || _cnNorm(c.company)===nco;
+      if(same){ var n=_cnDanNum(c.name); if(n>max) max=n; }
+    });
+    var dan=Math.max(max+1, _cnDanNum(d.case_name)||1);
+    var name=_cnPrefix(d.desired_status)+'【第'+dan+'弾】'+co+'（'+at+(nats.length?'・'+nats.join('・'):'')+cnt+'名）';
+    _autoCnBatch[key]=name; return name;
+  }catch(e){ window.__ofErr&&__ofErr(e); return sent; }
+}
+
 function _doRegisterIntakeCase(d, id, applicantDriveUrl, opts) {
   // ver.20261029.12: opts.bulk＝まとめて登録（確認画面・案件を開く・ガイドなどを出さない。人材フォルダは1人ずつ順番に作る）
   var _bulk = !!(opts && opts.bulk);
@@ -128922,7 +128976,7 @@ function _doRegisterIntakeCase(d, id, applicantDriveUrl, opts) {
     applicant: d.applicant || '',
     mailTo: (d.to_email||'').trim(), // ver.20260831.15: 依頼のTOを名前つきのまま引き継ぎ（「担当者名 <mail>」）
     mailCc: (d.cc_email||'').trim(), // ver.20260831.15: 依頼のCCも引き継ぎ
-    name: d.case_name || d.applicant || '',
+    name: _intakeAutoCaseName(d),   // ver.20261215.02: 案件名を自動で作る（⑥の機関は送られてきたまま）
     appType: d.app_type || '',
     status: '未着手',
     team: d.team || '',
