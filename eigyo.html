@@ -344,7 +344,7 @@ tr.row-over:hover,tr.row-soon:hover{background:#fde8e8;}
     <div>
       <h1 class="page-title">営業管理システム</h1>
       <div class="page-subtitle">登録支援機関登録簿ベースの新規開拓リスト</div>
-      <div class="ver">ver.20261216.05</div>
+      <div class="ver">ver.20261216.06</div>
     </div>
     <div class="toolbar" style="display:none;"></div>
   </div>
@@ -3077,6 +3077,7 @@ function firstMailBoxHtml(x){
     +     '<optgroup label="問い合わせが来た（日程調整だけ）">'+FIRST_MAIL_KINDS.slice(3).map(function(v){return '<option'+(v===k?' selected':'')+'>'+v+'</option>';}).join('')+'</optgroup></select>'
     +   '<span class="fmPlace">会の名前</span><input class="fmPlace" type="text" id="eFmPlace" placeholder="例：外国人雇用協議会の忘年会（空欄でもOK）" oninput="this._touched=true">'
     +   '<span class="fmPlace">会った日</span><div class="fmPlace"><input type="date" id="eFmDate" max="'+esc(kpToday())+'" value="'+esc(String(x.first_contact_date||'').slice(0,10))+'" style="width:auto;" oninput="this._touched=true;firstMailSync()"> <span id="fmWhen" style="font-size:12px;color:#975a16;"></span></div>'
+    +   '<span>宛名</span><div style="display:flex;gap:6px;"><select id="eFmTo" style="flex:1;" onchange="this._touched=true;firstMailSync()">'+firstMailToOptions(x)+'</select><input type="text" id="eFmToName" placeholder="相手の名前" style="flex:1;display:none;"></div>'
     +   '<span>差出人</span><select id="eFmSender"><option value="">（選択してください）</option>'+STAFF_SEED.map(function(s){return '<option'+(s===thanksSenderDefault()?' selected':'')+'>'+esc(s)+'</option>';}).join('')+'</select>'
     + '</div>'
     + '<div id="fmHint" style="font-size:11.5px;color:#718096;margin:8px 0;"></div>'
@@ -3091,7 +3092,22 @@ function firstMailWhen(d){
   var n=Math.round((kpD(kpToday())-kpD(String(d).slice(0,10)))/86400000);
   return n===0?'本日':(n===1?'昨日':'先日');
 }
+// ver.20261216.06: 宛名を選べるように（同じ会社の別の担当者・決裁者と改めて名刺交換したとき用）
+function firstMailToOptions(x, sel){
+  var cur=sel||leadPersonName(x), seen={}, h='';
+  var add=function(n,t){ n=String(n||'').replace(/\/.*$/,'').replace(/[（(].*?[）)]/,'').replace(/\s*様$/,'').trim(); var k=n.replace(/[\s　]/g,''); if(!n||seen[k]) return; seen[k]=1;
+    h+='<option value="'+esc(n)+'"'+(n===cur?' selected':'')+'>'+esc(n)+(t?'（'+esc(t)+'）':'')+'</option>'; };
+  (x.contacts||[]).forEach(function(c){ if(c) add(c.name,c.title); });
+  add(x.apt_person,x.apt_role);
+  if(!h) h='<option value="ご担当者">ご担当者</option>';
+  return h+'<option value="__other">その他（名前を入れる）</option>';
+}
+function firstMailTo(){ var v=el('eFmTo').value; return (v==='__other' ? el('eFmToName').value.replace(/\s*様$/,'').trim() : v); }
+var _fmSentList=[];   // この会社に送った初回メール [{to,date}]
 function firstMailSync(){
+  if(el('eFmToName')) el('eFmToName').style.display=el('eFmTo').value==='__other'?'':'none';
+  if(el('fmSent')) el('fmSent').textContent=_fmSentList.length?'✓ 送信済み：'+_fmSentList.map(function(s){ return s.to+'様 '+fmtMD(s.date); }).join('、'):'';
+  if(el('fmSentBtn')){ var _to=firstMailTo().replace(/[\s　]/g,''), _done=_fmSentList.some(function(s){ return s.to.replace(/[\s　]/g,'')===_to; }); el('fmSentBtn').style.display=_done?'none':''; }
   var _d=el('eFmDate')&&el('eFmDate').value;
   if(el('fmWhen')) el('fmWhen').textContent='→ 文面は「'+firstMailWhen(_d)+'」'+(_d?'':'（日付を入れると本日・昨日も自動で選びます）');
   var k=el('eFmKind')&&el('eFmKind').value, inq=firstMailIsInq(k);
@@ -3104,23 +3120,25 @@ function firstMailPlaceFrom(body){
   return m[1].replace(/^\d{1,4}[\/年月日\d]*[（(]?.?[）)]?の?[ 　]*/,'').trim();
 }
 function firstMailLoad(regNo){
+  _fmSentList=[];
   firstMailSync();
   _sb.from('eigyo_notes').select('note_date,kind,body').eq('reg_no',regNo).order('note_date',{ascending:false}).order('id',{ascending:false}).then(function(r){
     if(!curLead || curLead.reg_no!==regNo || r.error) return;
     var d=r.data||[], inp=el('eFmPlace'), ks=el('eFmKind');
     if(ks && !ks._touched && !ks.value){ ks.value=firstMailKindOf(curLead, d.map(function(n){return n.body||'';}).join('\n')); firstMailSync(); }
-    if(inp && !inp._touched){ for(var i=0;i<d.length;i++){ var p=firstMailPlaceFrom(d[i].body); if(p){ inp.value=p; if(el('eFmDate')&&!el('eFmDate')._touched&&!el('eFmDate').value){ el('eFmDate').value=d[i].note_date||''; firstMailSync(); } break; } } }   // 初回接触日が空なら、その履歴の日付を使う
-    var sent=d.filter(function(n){ return /^初回メール（.*）を送付/.test(String(n.body||'')); })[0];
-    if(sent){
-      if(el('fmSent')) el('fmSent').textContent='✓ '+fmtMD(sent.note_date)+' 送信済み';
-      if(el('fmSentBtn')) el('fmSentBtn').style.display='none';
-    }
+    if(inp && !inp._touched){ for(var i=0;i<d.length;i++){ var p=firstMailPlaceFrom(d[i].body); if(p){ inp.value=p;
+      var _c=(curLead.contacts||[]).filter(function(c){ var n=firstMailSurname(c&&c.name); return n && n.length>=2 && String(d[i].body||'').indexOf(n)>=0; })[0];   // その履歴に名前が出てくる担当者を宛名にする
+      if(_c && el('eFmTo') && !el('eFmTo')._touched){ el('eFmTo').innerHTML=firstMailToOptions(curLead,String(_c.name).replace(/\s*様$/,'').trim()); firstMailSync(); }
+      if(el('eFmDate')&&!el('eFmDate')._touched&&!el('eFmDate').value){ el('eFmDate').value=d[i].note_date||''; firstMailSync(); } break; } } }   // 初回接触日が空なら、その履歴の日付を使う
+    _fmSentList=d.map(function(n){ var m=String(n.body||'').match(/^初回メール（(.*)）を送付/); if(!m) return null; var t=m[1].match(/／宛名：(.+)$/); return {to:t?t[1]:leadPersonName(curLead), date:n.note_date}; }).filter(Boolean);
+    firstMailSync();
   });
 }
 // 苗字だけにする（「坪井 俊介」→「坪井」）。空白がない名前・アルファベットの名前はそのまま
 function firstMailSurname(n){ n=String(n||'').trim(); return /^[\x20-\x7e]+$/.test(n) ? n : n.split(/[\s　]+/)[0]; }
-function buildFirstMail(x, kind, sender, place, metDate){
-  var head=(x.name||'')+'\n'+leadPersonName(x)+'様\n\n', me='大房行政書士法人の'+sender+'です。\n';
+function buildFirstMail(x, kind, sender, place, metDate, to){
+  to=to||leadPersonName(x);
+  var head=(x.name||'')+'\n'+to+'様\n\n', me='大房行政書士法人の'+sender+'です。\n';
   var ask='ご都合のよい日時を2～3つ、本メールへの返信でお知らせいただけますと幸いです。\n'
     + '日時が決まりましたら、オンライン会議のURLをお送りいたします。\n';
   var tail='\nどうぞよろしくお願いいたします。\n\n大房行政書士法人\n'+sender;
@@ -3135,15 +3153,15 @@ function buildFirstMail(x, kind, sender, place, metDate){
   var ev=place||(kind==='他社セミナー'?'セミナー':(own?'弊社セミナー':'交流会'));
   // ver.20261216.04: 一度話しているので弊社の説明は入れない。宛名・差出人は苗字だけ
   var sn=firstMailSurname(sender);
-  return '件名：'+when+'の御礼（大房行政書士法人）\n\n'
-    + (x.name||'')+'\n'+firstMailSurname(leadPersonName(x))+'様\n\n'
+  return '件名：名刺交換の御礼\n\n'
+    + (x.name||'')+'\n'+firstMailSurname(to)+'様\n\n'
     + 'お世話になっております。大房行政書士法人の'+sn+'です。\n'
     + (own ? when+'は'+(place?'、':'')+ev+'にご参加いただき、ありがとうございました。\n\n'
            : when+'の'+ev+'では、名刺交換のお時間をいただき、ありがとうございました。\n\n')
     + 'もしよろしければ一度、オンラインでカジュアルに情報交換をさせていただけたら幸いです。\n'
     + '弊社がお手伝いできる内容等もお伝えできればと思っております。\n\n'
     + 'ご都合のよい日時を2～3いただけますと幸いです。\n'
-    + '弊社からオンライン会議のURLをお送りいたします。\n\n'
+    + '弊社からURLをお送りいたします。\n\n'
     + '▼登録支援機関システム「RSO」のデモのご案内\n\n'
     + '弊社では、帳簿の作成や定期面談・在留期限の管理ができるシステム「RSO」をご用意しており、\n'
     + '実際の画面をお試しいただけるデモをお渡ししております（すべて架空のデータです）。\n'
@@ -3156,18 +3174,19 @@ function _firstMailInput(){
   var k=el('eFmKind').value, s=el('eFmSender').value.trim();
   if(!k){ showMsg('dMsg','先に「きっかけ」を選んでください','err'); return null; }
   if(!s){ showMsg('dMsg','先に「差出人」を選んでください','err'); return null; }
-  return {kind:k, sender:s, place:firstMailIsInq(k)?'':el('eFmPlace').value.trim(), date:firstMailIsInq(k)?'':el('eFmDate').value};
+  var to=firstMailTo(); if(!to){ showMsg('dMsg','「宛名」に相手の名前を入れてください','err'); return null; }
+  return {to:to, kind:k, sender:s, place:firstMailIsInq(k)?'':el('eFmPlace').value.trim(), date:firstMailIsInq(k)?'':el('eFmDate').value};
 }
 function copyFirstMail(){
   if(!curLead) return; var v=_firstMailInput(); if(!v) return;
   try{ localStorage.setItem('thanksSender',v.sender); }catch(e){}
-  _copyTo(buildFirstMail(curLead, v.kind, v.sender, v.place, v.date), '初回メールをコピーしました（'+v.kind+'）。送ったら「✅ 送信済みにする」を押してください');
+  _copyTo(buildFirstMail(curLead, v.kind, v.sender, v.place, v.date, v.to), '初回メールをコピーしました（'+v.kind+'）。送ったら「✅ 送信済みにする」を押してください');
 }
 function markFirstMailSent(){
   if(!curLead) return; var v=_firstMailInput(); if(!v) return;
   var regNo=curLead.reg_no, last=curLead.last_contact_date, sd=kpToday();
   el('fmSentBtn').disabled=true;
-  _sb.from('eigyo_notes').insert({reg_no:regNo, note_date:sd, kind:'メール', author:v.sender, body:'初回メール（'+v.kind+(v.place?'：'+v.place:'')+'）を送付'}).then(function(r){
+  _sb.from('eigyo_notes').insert({reg_no:regNo, note_date:sd, kind:'メール', author:v.sender, body:'初回メール（'+v.kind+(v.place?'：'+v.place:'')+'／宛名：'+v.to+'）を送付'}).then(function(r){
     if(r.error){ if(el('fmSentBtn')) el('fmSentBtn').disabled=false; showMsg('dMsg','記録に失敗しました：'+r.error.message,'err'); return; }
     _sb.from('eigyo_leads').update({last_contact_date:rsoMaxDay(last,sd), updated_at:new Date().toISOString()}).eq('reg_no',regNo).then(function(q){
       if(curLead&&curLead.reg_no===regNo) openDrawer(regNo);
@@ -4241,6 +4260,7 @@ function saveContacts(list, okMsg){
     if(r.error){ showMsg('dMsg','担当者の保存に失敗しました：'+r.error.message,'err'); return; }
     curLead.contacts = contacts;
     if(el('contactBoxes')) el('contactBoxes').innerHTML=(contacts.length?contacts:[{}]).map(function(c,i){ return contactBoxHtml(i,c); }).join('');
+    if(el('eFmTo')){ el('eFmTo').innerHTML=firstMailToOptions(curLead, el('eFmTo').value); firstMailSync(); }
     showMsg('dMsg',okMsg||'担当者を保存しました','ok'); autosaveToast('✓ '+(okMsg||'担当者を保存しました'));
   });
 }
