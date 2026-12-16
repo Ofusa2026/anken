@@ -344,7 +344,7 @@ tr.row-over:hover,tr.row-soon:hover{background:#fde8e8;}
     <div>
       <h1 class="page-title">営業管理システム</h1>
       <div class="page-subtitle">登録支援機関登録簿ベースの新規開拓リスト</div>
-      <div class="ver">ver.20261208.18</div>
+      <div class="ver">ver.20261216.01</div>
     </div>
     <div class="toolbar" style="display:none;"></div>
   </div>
@@ -3092,6 +3092,9 @@ function markThanksSent(flag, nextDays){
 function thanksSenderDefault(){ try{ return localStorage.getItem('thanksSender')||''; }catch(e){ return ''; } }
 /* ver.20261029.11: 提案金額が通常料金と違う会社は、御礼文にその説明を入れる（税込で表示） */
 var PP_SEC_SHORT={'特定技能1号・特定技能2号':'特定技能','技能実習':'技能実習','自動車運送業（特定活動55号を挟む場合）':'自動車運送業','技術・人文知識・国際業務':'技人国','その他在留資格':''};
+// ver.20261216.01: 御礼文は「収入印紙代金」ではなく「発行手数料」と書く（オンライン申請は銀行決済・コンビニ決済のため）
+var FEE_MAIL_LABEL = '別途発行手数料';
+var FEE_MAIL_NOTE = '※ 発行手数料は、入管に納める手数料です。審査完了後、申請人様または受入れ企業様に、銀行決済またはコンビニ決済でお支払いいただきます。';
 function _ppDiffLines(lead, skipGj){
   var p=lead&&lead.proposal_prices; if(typeof p==='string'){ try{p=JSON.parse(p);}catch(e){p=null;} }
   if(!p||!p.items) return [];
@@ -3100,13 +3103,13 @@ function _ppDiffLines(lead, skipGj){
     var v=p.items[it.k]||{}; if(v.price===undefined || v.price===it.price) return;
     var show=(v.show===undefined?!it.off:!!v.show); if(!show) return;
     var head=(sct.sub&&sct.sub.indexOf('人材紹介')===0)?'人材紹介＋申請（特定技能1号）':(PP_SEC_SHORT[sct.sec]||'');
-    out.push('・'+(head?head+' ':'')+it.label+'：通常 '+fmt(it.price)+' → '+fmt(v.price)+(it.stamp?'（'+it.stamp.replace(/^＊/,'')+'）':''));
+    out.push('・'+(head?head+' ':'')+it.label+'：通常 '+fmt(it.price)+' → '+fmt(v.price)+(it.stamp?'（'+FEE_MAIL_LABEL+'）':''));
   }); });
   return out;
 }
 /* ver.20261106.02: 監理団体向けの御礼文に、技能実習の料金案内を入れる（料金表PDFは通常料金のまま）
    ・提案金額で技能実習の金額を変えていればその金額、なければ通常料金（税込で表示）
-   ・納税関係書類を監理団体様で回収する場合は、変更・更新を1万円（税抜）＋収入印紙で受ける
+   ・納税関係書類を監理団体様で回収する場合は、変更・更新を1万円（税抜）＋発行手数料で受ける
    ・技能実習計画の作成・OTIT申請は大房では受けない */
 var GJ_KANRI_TAX_PRICE = 10000;
 function _isKanriLead(lead){ return /組合/.test(String((lead&&lead.name)||'')); }
@@ -3116,9 +3119,9 @@ function _ppGjMailBlock(lead){
   var fmt=function(n){ return n==null?'要相談':_ppYen(_ppIncl(n))+'円'; };
   var short={gj_nin:'在留資格認定証明書交付申請', gj_hen:'在留資格変更許可申請', gj_kou:'在留期間更新許可申請'};
   var lines=sec.items.map(function(it){ var v=items[it.k]||{}; var pr=(v.price===undefined?it.price:v.price);
-    return '・'+(short[it.k]||it.label)+'：'+fmt(pr)+(it.stamp?'（'+it.stamp.replace(/^＊/,'')+'）':''); });
+    return '・'+(short[it.k]||it.label)+'：'+fmt(pr)+(it.stamp?'（'+FEE_MAIL_LABEL+'）':''); });
   return '\n▼技能実習の申請費用について（税込）\n\n'+lines.join('\n')+'\n\n'
-    + 'なお、納税関係書類（課税・納税証明書等）の回収を監理団体様側でご対応いただける場合、在留資格変更・在留期間更新は '+fmt(GJ_KANRI_TAX_PRICE)+'（別途収入印紙代金）にてお受けいたします。\n\n'
+    + 'なお、納税関係書類（課税・納税証明書等）の回収を監理団体様側でご対応いただける場合、在留資格変更・在留期間更新は '+fmt(GJ_KANRI_TAX_PRICE)+'（'+FEE_MAIL_LABEL+'）にてお受けいたします。\n\n'
     + '※ 技能実習計画の作成・外国人技能実習機構（OTIT）への認定申請は、監理団体様側でご対応をお願いいたします（当法人では承っておりません）。\n';
 }
 // ver.20261201.02: 先方担当者名は apt_person → 担当者欄(contacts)の順で拾う（アポ担当者が空でも担当者欄の名前を使う）
@@ -3168,6 +3171,7 @@ function copyThanksMsg(){
   var pd=_ppDiffLines(curLead, kanri);
   var priceNote = pd.length ? ('\nなお、料金につきましては、貴社向けに下記のとおり通常料金から変更してご提案させていただいております（税込）。\n\n'
       + pd.join('\n')+'\n\n上記以外は通常料金となります。'+(ownPrice?'下記の共有資料にある貴社向けの料金表もあわせてご確認ください。':'添付の料金表もあわせてご確認ください。')+'\n') : '';
+  var gjNote = kanri?_ppGjMailBlock(curLead):'';
   // ver.20261117.05: 商談日と今日を比べて「本日／昨日／先日」を切り替える（数日後に送ることもあるため）
   var _md=curLead.apt_at ? kpS(new Date(curLead.apt_at)) : (curLead.meeting_date||'');
   var _diff=_md ? Math.round((kpD(kpToday())-kpD(_md))/86400000) : 0;
@@ -3179,7 +3183,8 @@ function copyThanksMsg(){
     + (_w==='本日'?'本日':'お打ち合わせで')+'使用した資料を添付いたします。\n'
     + 'ご不明な点やご相談などございましたら、お気軽にご連絡ください。\n'
     + priceNote
-    + (kanri?_ppGjMailBlock(curLead):'')
+    + gjNote
+    + ((priceNote+gjNote).indexOf(FEE_MAIL_LABEL)>=0 ? '\n'+FEE_MAIL_NOTE+'\n' : '')
     + links
     + pledgeNote
     + svcNote
@@ -4857,33 +4862,33 @@ function togglePricePush(id, on){
 var PP_STD = [
   {sec:'特定技能1号・特定技能2号', sub:'申請のみ', items:[
     {k:'tg_nin', label:'在留資格認定証明書交付申請費用', price:50000, visa:['特定技能1号','特定技能2号'], app:'認定'},
-    {k:'tg_hen', label:'在留資格変更許可申請費用', stamp:'＊別途収入印紙代金', price:50000, visa:['特定技能1号','特定技能2号'], app:'変更'},
-    {k:'tg_kou', label:'在留期間更新許可申請費用', stamp:'＊別途収入印紙代金', price:30000, visa:['特定技能1号','特定技能2号'], app:'更新'},
+    {k:'tg_hen', label:'在留資格変更許可申請費用', stamp:'＊別途発行手数料', price:50000, visa:['特定技能1号','特定技能2号'], app:'変更'},
+    {k:'tg_kou', label:'在留期間更新許可申請費用', stamp:'＊別途発行手数料', price:30000, visa:['特定技能1号','特定技能2号'], app:'更新'},
     {k:'tg_kokko', label:'建設特定技能受入計画申請', price:30000, visa:['国交省'], app:null}
   ]},
   {sec:'特定技能1号・特定技能2号', sub:'人材紹介＋申請の依頼（特定技能1号）', note:'※ 人材紹介は関連企業の株式会社KMT・一般社団法人KMTからのご紹介となります。', items:[
     {k:'sk_nin', label:'認定', price:150000},
-    {k:'sk_hen', label:'変更', stamp:'＊別途収入印紙代金', price:150000}
+    {k:'sk_hen', label:'変更', stamp:'＊別途発行手数料', price:150000}
   ]},
   {sec:'技能実習', note:'※ 技能実習計画の作成・OTITへの申請は監理団体様側で対応', items:[
     {k:'gj_nin', label:'在留資格認定証明書交付申請費用', price:10000, visa:['技能実習'], app:'認定', off:true},
-    {k:'gj_hen', label:'在留資格変更許可申請費用', stamp:'＊別途収入印紙代金', price:30000, visa:['技能実習'], app:'変更', off:true},
-    {k:'gj_kou', label:'在留期間更新許可申請費用', stamp:'＊別途収入印紙代金', price:30000, visa:['技能実習'], app:'更新', off:true}
+    {k:'gj_hen', label:'在留資格変更許可申請費用', stamp:'＊別途発行手数料', price:30000, visa:['技能実習'], app:'変更', off:true},
+    {k:'gj_kou', label:'在留期間更新許可申請費用', stamp:'＊別途発行手数料', price:30000, visa:['技能実習'], app:'更新', off:true}
   ]},
   {sec:'自動車運送業（特定活動55号を挟む場合）', sub:'申請のみ', after:'※ 特定活動55号は入管窓口でしか申請できないため、東京入管以外の入管で申請が必要な場合、別途交通費が発生いたします。', items:[
-    {k:'jd_nin', label:'認定', stamp:'＊別途収入印紙代金（1枚）', price:100000},
-    {k:'jd_hen', label:'変更', stamp:'＊別途収入印紙代金（2枚）', price:100000}
+    {k:'jd_nin', label:'認定', stamp:'＊別途発行手数料（1回分）', price:100000},
+    {k:'jd_hen', label:'変更', stamp:'＊別途発行手数料（2回分）', price:100000}
   ]},
   {sec:'技術・人文知識・国際業務', items:[
     {k:'gj2_nin', label:'在留資格認定証明書交付申請費用', price:50000, visa:['技人国'], app:'認定'},
-    {k:'gj2_hen', label:'在留資格変更許可申請費用', stamp:'＊別途収入印紙代金', price:50000, visa:['技人国'], app:'変更'},
-    {k:'gj2_ku', label:'在留期間更新許可申請費用（転職有）', stamp:'＊別途収入印紙代金', price:50000, visa:['技人国'], app:'更新_転職有'},
-    {k:'gj2_kn', label:'在留期間更新許可申請費用（転職無）', stamp:'＊別途収入印紙代金', price:30000, visa:['技人国'], app:'更新_転職無'}
+    {k:'gj2_hen', label:'在留資格変更許可申請費用', stamp:'＊別途発行手数料', price:50000, visa:['技人国'], app:'変更'},
+    {k:'gj2_ku', label:'在留期間更新許可申請費用（転職有）', stamp:'＊別途発行手数料', price:50000, visa:['技人国'], app:'更新_転職有'},
+    {k:'gj2_kn', label:'在留期間更新許可申請費用（転職無）', stamp:'＊別途発行手数料', price:30000, visa:['技人国'], app:'更新_転職無'}
   ]},
   {sec:'その他在留資格', after:'※ 上記在留資格申請以外のご依頼にもご要望に応じて柔軟に対応可能ですので、その他要ご相談ください。', items:[
-    {k:'ot_kazoku', label:'家族滞在', stamp:'＊別途収入印紙代金', price:50000, visa:['家族滞在'], app:null},
-    {k:'ot_keiei', label:'経営・管理', stamp:'＊別途収入印紙代金', price:null},
-    {k:'ot_eijyu', label:'永住許可申請', stamp:'＊別途収入印紙代金', price:null}
+    {k:'ot_kazoku', label:'家族滞在', stamp:'＊別途発行手数料', price:50000, visa:['家族滞在'], app:null},
+    {k:'ot_keiei', label:'経営・管理', stamp:'＊別途発行手数料', price:null},
+    {k:'ot_eijyu', label:'永住許可申請', stamp:'＊別途発行手数料', price:null}
   ]}
 ];
 var _pp = null;   // {items:{k:{price,show}}, pushed_at, updated_at}
@@ -5370,7 +5375,7 @@ function _ppDoc(lead, jisseki){
     });
     // ver.20261201.03: 技能実習の変更・更新を載せるときは、監理団体様が納税関係書類を回収すれば値下げする旨を入れる
     if(s.sec==='技能実習' && shown.some(function(it){ return it.k==='gj_hen'||it.k==='gj_kou'; }))
-      body+='<div class="note disc">※ 納税関係書類（課税・納税証明書等）の回収を監理団体様側でご対応いただける場合、在留資格変更・在留期間更新は <b>'+_ppYen(_ppIncl(GJ_KANRI_TAX_PRICE))+'円/人（税込）</b>（別途収入印紙代金）にてお受けいたします。</div>';
+      body+='<div class="note disc">※ 納税関係書類（課税・納税証明書等）の回収を監理団体様側でご対応いただける場合、在留資格変更・在留期間更新は <b>'+_ppYen(_ppIncl(GJ_KANRI_TAX_PRICE))+'円/人（税込）</b>（別途発行手数料）にてお受けいたします。</div>';
     if(s.note) body+='<div class="note">'+escHtml(s.note)+'</div>';
     body+='</div>';
     if(s.after) body+='<div class="note">'+escHtml(s.after)+'</div>';
@@ -7984,10 +7989,11 @@ var MAIL_TPL={
   price:{ sub:'申請費用のご案内とお打ち合わせのお願い（大房行政書士法人）',
     body:'お世話になっております。大房行政書士法人の〇〇でございます。\n\n'
       +'当法人の申請費用やサービスの内容が新しくなりましたので、あらためてご案内させてください。\n以下の費用は1人あたりの金額となります。\n\n'
-      +'▼特定技能（1号・2号）の申請費用（税込）\n・在留資格認定証明書交付申請：55,000円\n・在留資格変更許可申請：55,000円（別途収入印紙代金）\n・在留期間更新許可申請：33,000円（別途収入印紙代金）\n・建設業国交省申請費用：33,000円\n\n'
-      +'▼技能実習の申請費用（税込）\n・在留資格認定証明書交付申請：11,000円\n・在留資格変更許可申請：33,000円（別途収入印紙代金）\n・在留期間更新許可申請：33,000円（別途収入印紙代金）\n'
-      +'納税関係書類の回収を貴社でご対応いただける場合、変更・更新は11,000円（別途収入印紙代金）でお受けいたします。\n'
-      +'※技能実習計画の作成・外国人技能実習機構（OTIT）への認定申請は、貴社でご対応をお願いいたします。\n\n'
+      +'▼特定技能（1号・2号）の申請費用（税込）\n・在留資格認定証明書交付申請：55,000円\n・在留資格変更許可申請：55,000円（別途発行手数料）\n・在留期間更新許可申請：33,000円（別途発行手数料）\n・建設業国交省申請費用：33,000円\n\n'
+      +'▼技能実習の申請費用（税込）\n・在留資格認定証明書交付申請：11,000円\n・在留資格変更許可申請：33,000円（別途発行手数料）\n・在留期間更新許可申請：33,000円（別途発行手数料）\n'
+      +'納税関係書類の回収を貴社でご対応いただける場合、変更・更新は11,000円（別途発行手数料）でお受けいたします。\n'
+      +'※技能実習計画の作成・外国人技能実習機構（OTIT）への認定申請は、貴社でご対応をお願いいたします。\n'
+      +FEE_MAIL_NOTE+'\n\n'
       +'また、登録支援機関さま向けに支援管理システム「RSO」を当法人で開発いたしました。定期面談や相談の記録、監査で求められる帳簿、在留期限や届出の期限を、まとめて管理できます。\n'
       +'特定技能の申請を全件当法人にご依頼いただいている登録支援機関さまは、無料でご利用いただけます。\n\n'
       +'つきましては、RSOの画面もご覧いただきながら、あらためて30分ほどオンラインにてお打ち合わせのお時間をいただけないでしょうか。\n'
