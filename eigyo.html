@@ -344,7 +344,7 @@ tr.row-over:hover,tr.row-soon:hover{background:#fde8e8;}
     <div>
       <h1 class="page-title">営業管理システム</h1>
       <div class="page-subtitle">登録支援機関登録簿ベースの新規開拓リスト</div>
-      <div class="ver">ver.20261216.01</div>
+      <div class="ver">ver.20261216.02</div>
     </div>
     <div class="toolbar" style="display:none;"></div>
   </div>
@@ -1781,6 +1781,7 @@ function openDrawer(regNo){
     try { renderDrawer(); }
     catch(e){ el('dBody').innerHTML='<div class="empty">表示エラー：'+esc(e.message)+'<br><button class="btn btn-sm" onclick="closeDrawer()">閉じる</button></div>'; }
     loadNotes(regNo);
+    firstMailLoad(regNo);   // ver.20261216.02
     loadMaterials(regNo);
     setTimeout(function(){ var b=el('dBody'); if(b && !b._autobound){ b._autobound=true; b.addEventListener('input',scheduleAutosave); b.addEventListener('change',scheduleAutosave); } potHint(); }, 0);
   });
@@ -1847,6 +1848,7 @@ function renderDrawer(){
   + '</div>'
   + '<div id="dpane0" style="display:none;">'
   + '<div class="sec"><div class="form form-compact">'
+  +   firstMailBoxHtml(x)   // ver.20261216.02: 初めて接触した先に送る初回メール
   +   '<label class="full sec-title">🗓 アポ管理（Meet）</label>'
   +   '<label>商談方法</label><div class="span2" style="display:flex;gap:14px;align-items:center;font-size:13px;">'
   +     '<label style="cursor:pointer;display:inline-flex;gap:4px;align-items:center;"><input type="radio" name="eAptKind" value="オンライン" '+(x.meeting_kind!=='訪問'?'checked':'')+' onchange="aptKindSet(this.value)" style="width:auto;"> オンライン（Meet）</label>'
@@ -3045,6 +3047,119 @@ function markMeetSent(flag){
     openDrawer(curLead.reg_no); load(); refreshApptChip();
   });
 }
+/* ===== ver.20261216.02: 初回メール（初めて接触した先に送る） =====
+   ・対面で初めて会った先（交流会・自社セミナー・他社セミナー）：御礼＋情報交換のお願い＋RSOデモの案内
+   ・問い合わせが来た先（電話・HP）：日程調整だけ（RSOの案内は入れない）
+   ・会った場は対応履歴の「〇〇で接触」「〇〇で名刺交換」から自動で入れる（画面で直せる）
+   ・デモのログイン情報は本文に書かない（迷惑メール判定で届かないため、返信をもらってから送る）
+   ・送信済みは対応履歴（種別：メール）に残す。専用の列は増やさない */
+var FIRST_MAIL_KINDS=['交流会','自社セミナー','他社セミナー','電話の問い合わせ','HPの問い合わせ'];
+function firstMailIsInq(k){ return /問い合わせ$/.test(k||''); }
+// きっかけの初期値。自社／他社、電話／HP がはっきりしないときは空欄（選んでもらう）
+function firstMailKindOf(x, notesText){
+  var k=x.first_contact_kind||'', src=x.acquisition_source||'', t=notesText||'';
+  if(k==='交流会') return '交流会';
+  if(k==='セミナー' || (!k && src==='セミナー')) return /他社(の)?セミナー/.test(t)?'他社セミナー':(/(自社|弊社|当社)(の)?セミナー/.test(t)?'自社セミナー':'');
+  if(k==='問い合わせ' || (!k && src==='HP・電話問い合わせ')){
+    var hp=/(HP|ＨＰ|ホームページ|フォーム)[^\n。]{0,10}(問い?合わ?せ|連絡)/i.test(t), tel=/(電話|TEL)[^\n。]{0,10}(問い?合わ?せ|連絡|あり|入電)|入電/i.test(t);
+    return hp===tel ? '' : (hp?'HPの問い合わせ':'電話の問い合わせ');
+  }
+  return '';
+}
+function firstMailBoxHtml(x){
+  var open=(['','未接触','アタック中'].indexOf(x.status||'')>=0 && !x.apt_at && !x.thanks_sent);
+  var k=firstMailKindOf(x,'');
+  return '<details class="full" id="firstMailBox"'+(open?' open':'')+' style="border:1px solid #fbd38d;background:#fffaf0;border-radius:10px;padding:10px 12px;margin-bottom:8px;">'
+    + '<summary style="cursor:pointer;font-weight:700;color:#975a16;">🤝 初回メール（初めて接触した先へ） <span id="fmSent" style="font-weight:400;font-size:12px;color:#276749;"></span></summary>'
+    + '<div style="display:grid;grid-template-columns:90px 1fr;gap:8px;align-items:center;margin-top:10px;font-size:12.5px;">'
+    +   '<span>きっかけ</span><select id="eFmKind" onchange="this._touched=true;firstMailSync()"><option value="">（選択してください）</option>'
+    +     '<optgroup label="対面で初めて会った（RSOデモの案内あり）">'+FIRST_MAIL_KINDS.slice(0,3).map(function(v){return '<option'+(v===k?' selected':'')+'>'+v+'</option>';}).join('')+'</optgroup>'
+    +     '<optgroup label="問い合わせが来た（日程調整だけ）">'+FIRST_MAIL_KINDS.slice(3).map(function(v){return '<option'+(v===k?' selected':'')+'>'+v+'</option>';}).join('')+'</optgroup></select>'
+    +   '<span class="fmPlace">会の名前</span><input class="fmPlace" type="text" id="eFmPlace" placeholder="例：外国人雇用協議会の忘年会（空欄でもOK）" oninput="this._touched=true">'
+    +   '<span>差出人</span><select id="eFmSender"><option value="">（選択してください）</option>'+STAFF_SEED.map(function(s){return '<option'+(s===thanksSenderDefault()?' selected':'')+'>'+esc(s)+'</option>';}).join('')+'</select>'
+    + '</div>'
+    + '<div id="fmHint" style="font-size:11.5px;color:#718096;margin:8px 0;"></div>'
+    + '<div style="display:flex;gap:8px;flex-wrap:wrap;">'
+    +   '<button class="btn" onclick="copyFirstMail()">🤝 初回メールをコピー</button>'
+    +   '<button class="btn btn-primary" id="fmSentBtn" onclick="markFirstMailSent()">✅ 送信済みにする</button>'
+    + '</div></details>';
+}
+function firstMailSync(){
+  var k=el('eFmKind')&&el('eFmKind').value, inq=firstMailIsInq(k);
+  Array.prototype.forEach.call(document.querySelectorAll('.fmPlace'),function(n){ n.style.display=inq?'none':''; });
+  if(el('fmHint')) el('fmHint').textContent = !k ? 'きっかけを選ぶと、文面が切り替わります。' : (inq ? '問い合わせの御礼＋日程の候補を2～3つもらう文面です（RSOの案内なし）。' : '御礼＋情報交換のお願い＋日程の候補を2～3つもらう文面です（RSOデモの案内あり）。');
+}
+function firstMailPlaceFrom(body){
+  var m=String(body||'').match(/(?:^|[\n。])[ 　・]*([^\n。、]{2,40}?)(?:で|にて)(?:の)?(?:接触|名刺交換|お会い|ご?挨拶)/);
+  if(!m || /電話|テレアポ|メール|TEL|オンライン|LINE/i.test(m[1])) return '';
+  return m[1].replace(/^\d{1,4}[\/年月日\d]*[（(]?.?[）)]?の?[ 　]*/,'').trim();
+}
+function firstMailLoad(regNo){
+  firstMailSync();
+  _sb.from('eigyo_notes').select('note_date,kind,body').eq('reg_no',regNo).order('note_date',{ascending:false}).order('id',{ascending:false}).then(function(r){
+    if(!curLead || curLead.reg_no!==regNo || r.error) return;
+    var d=r.data||[], inp=el('eFmPlace'), ks=el('eFmKind');
+    if(ks && !ks._touched && !ks.value){ ks.value=firstMailKindOf(curLead, d.map(function(n){return n.body||'';}).join('\n')); firstMailSync(); }
+    if(inp && !inp._touched){ for(var i=0;i<d.length;i++){ var p=firstMailPlaceFrom(d[i].body); if(p){ inp.value=p; break; } } }
+    var sent=d.filter(function(n){ return /^初回メール（.*）を送付/.test(String(n.body||'')); })[0];
+    if(sent){
+      if(el('fmSent')) el('fmSent').textContent='✓ '+fmtMD(sent.note_date)+' 送信済み';
+      if(el('fmSentBtn')) el('fmSentBtn').style.display='none';
+    }
+  });
+}
+function buildFirstMail(x, kind, sender, place){
+  var head=(x.name||'')+'\n'+leadPersonName(x)+'様\n\n', me='大房行政書士法人の'+sender+'です。\n';
+  var ask='ご都合のよい日時を2～3つ、本メールへの返信でお知らせいただけますと幸いです。\n'
+    + '日時が決まりましたら、オンライン会議のURLをお送りいたします。\n';
+  var tail='\nどうぞよろしくお願いいたします。\n\n大房行政書士法人\n'+sender;
+  if(firstMailIsInq(kind)){
+    return '件名：お問い合わせの御礼とお打ち合わせ日程のご相談（大房行政書士法人）\n\n'+head
+      + 'お世話になっております。'+me
+      + 'このたびは、'+(kind==='電話の問い合わせ'?'お電話にて':'ホームページより')+'お問い合わせいただき、ありがとうございます。\n\n'
+      + '詳しいお話を伺いたく、オンラインで30分ほど、お打ち合わせのお時間をいただけますでしょうか。\n'
+      + ask + tail;
+  }
+  var when=(x.first_contact_date===kpToday())?'本日':'先日', own=(kind==='自社セミナー');
+  var ev=place||(kind==='他社セミナー'?'セミナー':(own?'弊社セミナー':'交流会'));
+  return '件名：'+when+'の御礼と情報交換のお願い（大房行政書士法人）\n\n'+head
+    + 'お世話になっております。'+me
+    + (own ? when+'は'+(place?'、':'')+ev+'にご参加いただき、ありがとうございました。\n直接ご挨拶ができ、大変うれしく思っております。\n\n'
+           : when+'の'+ev+'では、名刺交換のお時間をいただき、ありがとうございました。\n\n')
+    + '弊社は、特定技能をはじめとする在留資格の申請をお手伝いしている行政書士法人です。\n'
+    + 'よろしければ一度、オンラインで30分ほど、カジュアルに情報交換をさせていただけませんか。\n'
+    + '日々の支援業務や申請、入管の監査対応などについて、お話しできればと思っております。\n\n'
+    + ask
+    + '\n▼登録支援機関システム「RSO」のデモのご案内\n\n'
+    + '弊社では、帳簿の作成や定期面談・在留期限の管理ができるシステム「RSO」をご用意しており、\n'
+    + '実際の画面をお試しいただけるデモをお渡ししております（すべて架空のデータです）。\n'
+    + 'ご希望の場合は「デモ希望」とご返信ください。ログイン方法をお送りいたします。\n'
+    + tail;
+}
+function _firstMailInput(){
+  var k=el('eFmKind').value, s=el('eFmSender').value.trim();
+  if(!k){ showMsg('dMsg','先に「きっかけ」を選んでください','err'); return null; }
+  if(!s){ showMsg('dMsg','先に「差出人」を選んでください','err'); return null; }
+  return {kind:k, sender:s, place:firstMailIsInq(k)?'':el('eFmPlace').value.trim()};
+}
+function copyFirstMail(){
+  if(!curLead) return; var v=_firstMailInput(); if(!v) return;
+  try{ localStorage.setItem('thanksSender',v.sender); }catch(e){}
+  _copyTo(buildFirstMail(curLead, v.kind, v.sender, v.place), '初回メールをコピーしました（'+v.kind+'）。送ったら「✅ 送信済みにする」を押してください');
+}
+function markFirstMailSent(){
+  if(!curLead) return; var v=_firstMailInput(); if(!v) return;
+  var regNo=curLead.reg_no, last=curLead.last_contact_date, sd=kpToday();
+  el('fmSentBtn').disabled=true;
+  _sb.from('eigyo_notes').insert({reg_no:regNo, note_date:sd, kind:'メール', author:v.sender, body:'初回メール（'+v.kind+(v.place?'：'+v.place:'')+'）を送付'}).then(function(r){
+    if(r.error){ if(el('fmSentBtn')) el('fmSentBtn').disabled=false; showMsg('dMsg','記録に失敗しました：'+r.error.message,'err'); return; }
+    _sb.from('eigyo_leads').update({last_contact_date:rsoMaxDay(last,sd), updated_at:new Date().toISOString()}).eq('reg_no',regNo).then(function(q){
+      if(curLead&&curLead.reg_no===regNo) openDrawer(regNo);
+      load();
+      if(q.error) alert('対応履歴には記録しましたが、最終接触日の更新に失敗しました：'+q.error.message);
+    });
+  });
+}
 /* ===== 御礼メール（商談後＝apt_at経過×御礼未送信）===== */
 // ver.20261112.09: 御礼送信済みにするとき、次の連絡をボタンで選ぶ（社内の予定。先方には見えない）
 function askThanksNext(){
@@ -3641,6 +3756,11 @@ function openHelp(){
     '会社を開き「🗓 アポ管理」欄で、Googleカレンダーの<b>コピー内容を丸ごと貼る</b>と、Meetのビデオ通話リンクだけ自動抽出されます。',
     '「<b>📧 送信文をコピー</b>」で、日時・URL入りの案内メール文が作れます（差出人は下の担当者プルダウンを選択）。',
     '送ったら「<b>✅ Meet送信済みにする</b>」を押してください（未送信の催促から外れます）。'
+  ]);
+  h+=sec('🤝','初回メール（初めて接触した先へ）',[
+    '会社を開き「🤝 初回メール」で<b>きっかけ</b>と<b>差出人</b>を選び「<b>🤝 初回メールをコピー</b>」→ メールに貼って送付。',
+    '<b>交流会・自社セミナー・他社セミナー</b>（対面で初めて会った先）はRSOデモの案内つき、<b>電話・HPの問い合わせ</b>は日程調整だけの文面になります。',
+    '送ったら「<b>✅ 送信済みにする</b>」を押します（対応履歴に残ります）。「デモ希望」の返信が来たら「🔑 デモのログイン情報（返信用）をコピー」を使います。'
   ]);
   h+=sec('📄','御礼メール（商談当日）',[
     '「🗓 アポ管理」内の「📄 御礼メール」で<b>差出人（担当者名）</b>を選び「<b>📄 御礼文をコピー</b>」→ メールに貼り、<b>資料PDFを添付</b>して送付。',
