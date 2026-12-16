@@ -344,7 +344,7 @@ tr.row-over:hover,tr.row-soon:hover{background:#fde8e8;}
     <div>
       <h1 class="page-title">営業管理システム</h1>
       <div class="page-subtitle">登録支援機関登録簿ベースの新規開拓リスト</div>
-      <div class="ver">ver.20261216.04</div>
+      <div class="ver">ver.20261216.05</div>
     </div>
     <div class="toolbar" style="display:none;"></div>
   </div>
@@ -4205,7 +4205,9 @@ function normUrl(v){
 function contactBoxHtml(i,c){
   c=c||{};
   return '<div class="cbox" style="border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:8px;">'
-    + '<div class="sub" style="margin-bottom:6px;font-weight:700;">担当者'+(i+1)+'</div>'
+    + '<div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;"><span class="sub" style="font-weight:700;flex:1;">担当者'+(i+1)+'</span>'   // ver.20261216.05: 削除・並べ替え
+    +   (i>0?'<button class="btn btn-sm" onclick="contactUp('+i+')" title="ひとつ上の担当者と入れ替えます">⬆ 上へ</button>':'')
+    +   '<button class="btn btn-sm" onclick="contactDel('+i+')" style="color:#c53030;border-color:#feb2b2;">🗑 削除</button></div>'
     + '<div class="form" style="grid-template-columns:72px 1fr;">'
     +   '<label>氏名</label><input type="text" id="eC'+i+'Name" value="'+esc(c.name||'')+'">'
     +   '<label>役職</label><input type="text" id="eC'+i+'Title" value="'+esc(c.title||'')+'">'
@@ -4214,22 +4216,32 @@ function contactBoxHtml(i,c){
     + '</div></div>';
 }
 function addContactBox(){ var box=el('contactBoxes'); if(!box) return; var n=box.querySelectorAll('.cbox').length; box.insertAdjacentHTML('beforeend', contactBoxHtml(n,{})); var f=el('eC'+n+'Name'); if(f) f.focus(); }
-function saveContacts(){
-  var contacts = [];
-  var _n=(el('contactBoxes')?el('contactBoxes').querySelectorAll('.cbox').length:0);
-  for(var i=0;i<_n;i++){
-    var name  = el('eC'+i+'Name').value.trim();
-    var title = el('eC'+i+'Title').value.trim();
-    var email = el('eC'+i+'Email').value.trim();
-    var tel   = el('eC'+i+'Tel').value.trim();
-    if(name||title||email||tel){
-      contacts.push({ name:name||null, title:title||null, email:email||null, tel:tel||null });
-    }
-  }
-  _sb.from('eigyo_leads').update({ contacts: contacts }).eq('reg_no', curLead.reg_no).then(function(r){
+// 画面の担当者をそのまま読む（空の欄も含む。番号は画面の並びと同じ）
+function contactsRead(){
+  var out=[], n=(el('contactBoxes')?el('contactBoxes').querySelectorAll('.cbox').length:0);
+  for(var i=0;i<n;i++){ var g=function(k){ return el('eC'+i+k).value.trim()||null; }; out.push({ name:g('Name'), title:g('Title'), email:g('Email'), tel:g('Tel') }); }
+  return out;
+}
+function contactFilled(c){ return !!(c&&(c.name||c.title||c.email||c.tel)); }
+// 削除したら下の担当者を上に詰めて、そのまま保存する
+function contactDel(i){
+  var cs=contactsRead(), c=cs[i]; if(!c) return;
+  if(contactFilled(c) && !confirm('担当者'+(i+1)+'「'+(c.name||c.email||c.tel||c.title)+'」を削除します。よろしいですか？')) return;
+  cs.splice(i,1); saveContacts(cs,'担当者を削除しました');
+}
+function contactUp(i){
+  var cs=contactsRead(); if(i<1||!cs[i]) return;
+  var t=cs[i-1]; cs[i-1]=cs[i]; cs[i]=t; saveContacts(cs,'担当者の順番を変えました');
+}
+function saveContacts(list, okMsg){
+  if(!curLead) return;
+  var regNo=curLead.reg_no, contacts=(Array.isArray(list)?list:contactsRead()).filter(contactFilled);   // 空の担当者は詰める
+  _sb.from('eigyo_leads').update({ contacts: contacts }).eq('reg_no', regNo).then(function(r){
+    if(!curLead || curLead.reg_no!==regNo) return;
     if(r.error){ showMsg('dMsg','担当者の保存に失敗しました：'+r.error.message,'err'); return; }
-    showMsg('dMsg','担当者を保存しました','ok');
     curLead.contacts = contacts;
+    if(el('contactBoxes')) el('contactBoxes').innerHTML=(contacts.length?contacts:[{}]).map(function(c,i){ return contactBoxHtml(i,c); }).join('');
+    showMsg('dMsg',okMsg||'担当者を保存しました','ok'); autosaveToast('✓ '+(okMsg||'担当者を保存しました'));
   });
 }
 
