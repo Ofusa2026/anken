@@ -7492,7 +7492,7 @@ try{
   window.addEventListener('unhandledrejection', function(ev){ __ofErr(ev && ev.reason, 'promise'); });
 }catch(_){}
 // ===== /エラー記録 =====
-var OFUSA_VERSION = 'ver.20261217.45';
+var OFUSA_VERSION = 'ver.20261217.46';
 var TOKUREI_CARD_DAYS = 21;   // ver.20261029.08: 期限の「⚖️ 特例期限」のカードと一覧に出す日数はここだけ（14日 → 21日）。起動直後にカードを描くので上に置く
 
 // ver.20260909.01: 「許可された在留期間」の選択肢（1ヶ月刻み・1ヶ月〜5年）＋その他。O-Link新規案件依頼の「現在の在留期間」と値の形式を統一し、intake流し込み値（例：1年6ヶ月）がそのまま一致・表示されるようにする
@@ -11018,6 +11018,7 @@ function _bnavSlotPick(){
   document.body.appendChild(ov);
 }
 var WHATS_NEW = [
+  { version:'ver.20261217.46', date:'2026-12-17', notify:true, part:false, items:['📧 <b>メールで届いた押印済みでも始まります</b>：押印済み自動保存の見回りが「4. 企業押印済」に保存したとき、雇用条件セットが無い案件なら、担当のLINEに「雇用条件セットを作りますか？」のカードが届きます。✅ でAIがセットを作り、確認のカード → ✅ でサイン書類作成まで進みます（❌ なら7日間は聞きません）。','✂️ <b>「不要」は、AIが読んだあとで空のまま残った欄にだけ</b>自動で付けます（前のセットで不要だった欄と、押印済みの書類にふつう書かれない欄：比較対象の日本人・その他控除②〜④など）。書類に書いてあれば入ります。','👥 <b>複数人まとめて</b>：保存のあと、同じ会社・同じ案件名でまだセットが無い人がいれば「ほかの人にも使いますか？」が出ます。チェックした人に同じセットを紐づけてAIに依頼します（1つのPDFに全員分があれば、その人のフォルダにも入れられます）。','⚠️ <b>1-5と1-6の食い違い</b>（氏名・契約期間・作成日・賃金など）をAIが見て、帯と保存のあとの確認に出します。'] },
   { version:'ver.20261217.45', date:'2026-12-17', notify:true, part:false, items:['⚖️ 期限の<b>「特例期限」のカードと一覧に、★郵送交付・★窓口受取の人</b>（許可が出て、本人がまだ受け取っていない人）も入るようにしました。今まではステータスの名前が合わず、数えられていませんでした。管理部の「特例期限切迫」と同じ数え方です。','➕ ［＋ 審査中より後（未完了）も見る］で足されるのは、許可済 受取方法調整中・入管受取ステータス変更中・郵送交付中・窓口受取（本人）・要追完（不足書類待ち）の人です。'] },
   { version:'ver.20261217.44', date:'2026-12-17', notify:true, part:false, items:['⚖️ 期限の<b>「特例期限」</b>の一覧に<b>［＋ 審査中より後（未完了）も見る］</b>ボタンを付けました。押すと、許可済 受取方法調整中・郵送交付・窓口受取・要追完（不足書類待ち）など、<b>審査中より後でまだ完了していない人</b>も一緒に出ます。もう一度押すと元に戻ります（カードの数は今までどおり審査中の人だけ）。'] },
   { version:'ver.20261217.43', date:'2026-12-17', notify:true, part:false, items:['🧮 押印済みの雇用条件書から作る雇用条件セット（サイン書類作成の途中）は、<b>税金・社会保険料・雇用保険料を書類の金額ではなく案シスの計算</b>（Saysayと同じ）で入れ直し、控除合計と手取りも出し直します。書類と違ったところは画面の下の帯に出ます。','📅 <b>雇用契約期間と作成日はSaysayと同じく案件の値</b>を使います。AIが書類の契約期間・作成日も読み、案件と違えば保存のあとに「書類に合わせますか？」と聞きます（案件が空なら書類の値を入れます）。','🔒 押印済みの雇用条件書から作るセットに固定のIDを付けました（ほかの人の保存で消えたり、別のセットとまちがえたりしない）。A で自動で入る値がほかに開いていた案件のものにならないようにしました。'] },
@@ -82179,7 +82180,7 @@ async function _sgAiSend(caseId, opt){
   }
   var _cur=String(_c.status||''), setSt=false;
   if(_cur!==SIGN_DOC_DATE_STATUS){
-    if(!confirm('案件ステータスが「'+(_cur||'空')+'」です。\n「サイン書類作成」に変更して、AIに依頼しますか？\n\n（ステータスの変更とAIへの依頼をいっしょにします。依頼できなかったときはステータスを元に戻して、足りないものを出します）')){
+    if(!opt.autoStatus && !confirm('案件ステータスが「'+(_cur||'空')+'」です。\n「サイン書類作成」に変更して、AIに依頼しますか？\n\n（ステータスの変更とAIへの依頼をいっしょにします。依頼できなかったときはステータスを元に戻して、足りないものを出します）')){
       if(msg) msg.textContent='依頼していません（ステータスも変えていません）';
       return false;
     }
@@ -82326,9 +82327,11 @@ async function _sgEmpReadNow(caseId){
     try{
       var _src=-1, _t=-1;
       co.empSets.forEach(function(x, i){ if(i===idx || !x) return; var sc=skippedFields['company_'+co.id+'_emp'+i]; if(!sc || !sc.length) return; var tt=Date.parse(x.updatedAt||'')||0; if(tt>=_t){ _t=tt; _src=i; } });
-      if(_src>=0){ skippedFields['company_'+co.id+'_emp'+idx]=skippedFields['company_'+co.id+'_emp'+_src].slice(); if(typeof persistSkippedFields==='function') persistSkippedFields(); }
+      // ver.20261217.46: 先に「不要」にすると AI が読んだ値が入らない（「不要」の欄は入力欄が出ない）→ AIが読んだあと、空のまま残った欄にだけ付ける（_sgEmpAfterAi）
+      window._sgEmpInherit = (_src>=0) ? (skippedFields['company_'+co.id+'_emp'+_src]||[]).filter(function(k){ return k && k.charAt(0)!=='!'; }) : [];
     }catch(e){window.__ofErr&&__ofErr(e)}
-    window._sgEmpPending={ caseId:caseId, coId:co.id, idx:idx, name:nm, at:Date.now(), setName:_ns.setName, inherited:(skippedFields['company_'+co.id+'_emp'+idx]||[]).length };
+    window._sgEmpPending={ caseId:caseId, coId:co.id, idx:idx, name:nm, at:Date.now(), setName:_ns.setName, inheritKeys:(window._sgEmpInherit||[]), inherited:0 };
+    window._sgEmpFiles={ caseId:caseId, files:files };   // 複数人のとき、同じPDFをほかの人のフォルダにも入れるため（この画面を開いているあいだだけ）
     _sgEmpPendingSave();
     _sgAiClose();
     window.currentCaseId=caseId;   // ver.20261217.42: 自動で入る値（契約期間など）がほかの案件のものにならないように
@@ -82350,6 +82353,9 @@ async function _sgEmpReadNow(caseId){
 // ver.20261217.43: 押印済みの雇用条件書をAIが読んだあと（サイン書類作成の途中のセットだけ）
 //   ① 税金・社会保険料・雇用保険料は書類の金額ではなく、案シスの計算（OFUSA_TAXCALC。Saysayと同じ）で入れ直し、控除合計・手取りも出し直す。書類と違えば帯に出す
 //   ② 雇用契約期間・作成日はセットには入れず（Saysayは案件の値を使う）、案件の値と比べて、違えば保存のあとに合わせるか聞く
+// 押印済みの雇用条件書（1-5・1-6）にふつう書かれない欄。AIが読んで空のまま残ったときだけ自動で「不要」にする（書いてあれば入る）
+var SG_EMP_DEFAULT_SKIPS=['jpCompJobDesc','jpCompAge','jpCompGender','jpCompExp','jpCompSalary','jpCompAllow1Name','jpCompAllow1Amt','jpCompAllow2Name','jpCompAllow2Amt','jpCompAllow3Name','jpCompAllow3Amt','salaryRuleApply','jpCompReason',
+  'deductOther2Name','deductOther2Amount','deductOther3Name','deductOther3Amount','deductOther4Name','deductOther4Amount','socialInsurance','shiftDetail','nonRegDays','nonRegOther','otherHoliday','holidayOther','otherPaid','unpaidLeave'];
 function _sgEmpDate(v){
   var s=String(v||'').trim().replace(/[０-９]/g,function(c){ return String.fromCharCode(c.charCodeAt(0)-0xFEE0); });
   var m=s.match(/(\d{4})\D+(\d{1,2})\D+(\d{1,2})/); if(!m) return '';
@@ -82373,6 +82379,17 @@ function _sgEmpAfterAi(coId, idx){
     }
   }catch(e){window.__ofErr&&__ofErr(e)}
   var R=window._sgEmpRead||{}; window._sgEmpRead={};
+  P.mismatch=String(R._mismatch||'').trim();
+  // ver.20261217.46: 「不要」の自動付け：AIが読んで空のまま残った欄のうち、前のセットで「不要」だった欄と、押印済みの雇用条件書にふつう書かれない欄（SG_EMP_DEFAULT_SKIPS）
+  try{
+    var _dr={}; try{ var _co0=companies.find(function(x){ return x.id===coId; }); _dr=JSON.parse(JSON.stringify(_co0.empSets[idx])); _empCollectForm(_dr); }catch(e){}
+    var _bl=_sgEmpBlanks(coId, idx, _dr).map(function(b){ return b.k; });
+    var _cand={}; (P.inheritKeys||[]).concat(SG_EMP_DEFAULT_SKIPS).forEach(function(k){ _cand[k]=1; });
+    var _scope='company_'+coId+'_emp'+idx; if(!skippedFields[_scope]) skippedFields[_scope]=[];
+    var _n=0;
+    _bl.forEach(function(k){ var base=k.replace(/En$/,''); if((_cand[k]||_cand[base]) && !isFieldSkipped(_scope, base)){ skippedFields[_scope].push(base); _n++; } });
+    if(_n){ persistSkippedFields(); P.inherited=_n; try{ _empRerenderKeep(coId, idx); }catch(e){} }
+  }catch(e){window.__ofErr&&__ofErr(e)}
   P.read={ contractStart:_sgEmpDate(R._contractStart), contractEnd:_sgEmpDate(R._contractEnd), docCreateDate:_sgEmpDate(R._docCreateDate) };
   P.taxNotes=notes;
   window._sgEmpPending=P; _sgEmpPendingSave(); _sgEmpBar();
@@ -82385,6 +82402,59 @@ function _sgEmpDateDiffs(c, P){
     if(doc && doc!==cur) out.push({ k:x[0], col:x[1], l:x[2], doc:doc, cur:cur });
   });
   return out;
+}
+// ver.20261217.46: 複数人まとめて：同じ会社・同じ案件名で、まだ雇用条件セットが無い人に、同じセットを紐づけてサイン書類作成をAIに依頼する
+async function _sgEmpSiblings(c, P, es){
+  var late=['★申請','申請済(番号待)','審査中','審査完了','完了','取り下げ','不許可'];
+  var sibs=(cData||[]).filter(function(x){ return x && x.id!==c.id && x.companyId===c.companyId && String(x.name||'')===String(c.name||'') && (x.empSetIdx===''||x.empSetIdx==null) && late.indexOf(String(x.status||''))<0; });
+  if(!sibs.length) return;
+  var F=(window._sgEmpFiles && window._sgEmpFiles.caseId===c.id) ? window._sgEmpFiles.files : null;
+  return new Promise(function(done){
+    var m=document.createElement('div'); m.id='sgSibModal';
+    m.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:100050;display:flex;align-items:center;justify-content:center;padding:12px;';
+    var e=_pdEsc, nm=function(x){ return (typeof getDisplayName==='function'?getDisplayName(x):'')||x.applicant||x.id; };
+    m.innerHTML='<div style="background:#fff;border-radius:14px;max-width:520px;width:100%;max-height:90vh;overflow:auto;padding:18px 20px;font-size:12.5px;color:#0f172a;">'
+      +'<div style="font-size:15px;font-weight:900;color:#9a3412;">👥 同じ案件のほかの人にも使いますか？</div>'
+      +'<div style="color:#475569;margin-top:4px;line-height:1.6;">「'+e(c.name||'')+'」で、まだ雇用条件セットが無い人です。チェックした人に、いま保存したセット「'+e(es.setName||'')+'」を紐づけて、サイン書類作成をAIに依頼します（押印済みの1-5・1-6を組み込む）。<b>条件が違う人はチェックしないでください。</b></div>'
+      +'<div style="margin-top:10px;display:flex;flex-direction:column;gap:6px;">'+sibs.map(function(x){ return '<label style="display:flex;gap:8px;align-items:center;padding:6px 8px;border:1px solid #e2e8f0;border-radius:7px;cursor:pointer;"><input type="checkbox" class="sgSibCb" value="'+e(x.id)+'" style="width:15px;height:15px;"><span><b>'+e(nm(x))+'</b>　<span style="color:#64748b;">'+e(x.status||'')+'</span></span></label>'; }).join('')+'</div>'
+      +(F?'<label style="display:flex;gap:8px;align-items:flex-start;margin-top:10px;padding:8px 10px;background:#fff7ed;border:1px solid #fdba74;border-radius:8px;cursor:pointer;"><input type="checkbox" id="sgSibUp" style="width:15px;height:15px;margin-top:2px;"><span>落とした押印済みのPDFを、この人たちの「4. 企業押印済」にも入れる<br><span style="font-size:11px;color:#7c2d12;">1つのPDFに全員分が入っているときだけ。1人ずつ別のPDFなら、その人の「4. 企業押印済」に先に入れておいてください。</span></span></label>'
+        :'<div style="margin-top:10px;font-size:11.5px;color:#7c2d12;">この人たちの押印済みの1-5・1-6が、それぞれの「4. 企業押印済」に入っているか確かめてください（無いとAIは作らずに知らせます）。</div>')
+      +'<div id="sgSibMsg" style="margin-top:8px;font-size:12px;white-space:pre-wrap;"></div>'
+      +'<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;"><button type="button" id="sgSibNo" style="font-size:12px;padding:7px 12px;background:#e2e8f0;border:none;border-radius:7px;cursor:pointer;font-weight:700;">使わない</button>'
+      +'<button type="button" id="sgSibGo" style="font-size:12px;padding:7px 14px;background:#c2410c;color:#fff;border:none;border-radius:7px;cursor:pointer;font-weight:800;">チェックした人に使う</button></div></div>';
+    document.body.appendChild(m);
+    var close=function(){ m.remove(); done(); };
+    document.getElementById('sgSibNo').onclick=close;
+    document.getElementById('sgSibGo').onclick=async function(){
+      var ids=Array.prototype.slice.call(m.querySelectorAll('.sgSibCb:checked')).map(function(x){ return x.value; });
+      if(!ids.length){ close(); return; }
+      var up=!!((document.getElementById('sgSibUp')||{}).checked), msg=document.getElementById('sgSibMsg'), out=[];
+      this.disabled=true;
+      for(var i=0;i<ids.length;i++){
+        var x=(cData||[]).find(function(y){ return y.id===ids[i]; }); if(!x) continue;
+        msg.textContent='（'+(i+1)+'/'+ids.length+'）'+nm(x)+' …';
+        try{
+          if(up && F){
+            var du=(typeof _resolvePersonDriveUrl==='function')?_resolvePersonDriveUrl(x.id):'', rid=du?extractDriveFolderId(du):'';
+            var tr=rid?await _gasP('listDriveTree', { folderId:rid, maxDepth:4 }):null;
+            var fs=((tr&&tr.items)||[]).filter(function(it){ return it&&it.isFolder&&_scanNorm(it.name)==='企業押印済'; });
+            var fd=(fs.filter(function(f){ return /サイン|押印|在留資格申請書類/.test(String(f.path||'')); })[0]||fs[0]);
+            if(!fd){ out.push('⚠️ '+nm(x)+'：「4. 企業押印済」が無いのでPDFを入れられませんでした'); }
+            else { for(var k=0;k<F.length;k++){ var b64=await _sgReadB64(F[k]); await _gasP('uploadFileToDrive', { folderId:fd.id, fileName:F[k].name, base64:b64, mimeType:'application/pdf' }); } }
+          }
+          var r=await _sb.from('cases').update({ emp_set_idx:String(P.idx), applicant_field:(es.applicantField||x.applicantField||null), updated_at:new Date().toISOString() }).eq('id', x.id);
+          if(r && r.error) throw r.error;
+          x.empSetIdx=String(P.idx); if(es.applicantField) x.applicantField=es.applicantField;
+          try{ logCaseAction(x.id, 'info_save', '雇用条件セットを紐づけ（押印済みの雇用条件書から作成・'+(c.applicant||'')+'さんと同じ）：'+(es.setName||'')); }catch(e){}
+          var ok=await _sgAiSend(x.id, { oshiin:true, autoStatus:true });
+          out.push((ok===false?'⚠️ ':'✅ ')+nm(x)+(ok===false?'：セットは紐づけました。AIに頼めなかったので、タスクから［🤖 AI依頼］してください':'：AIに依頼しました'));
+        }catch(err){ out.push('❌ '+nm(x)+'：'+((err&&err.message)||err)); }
+      }
+      msg.textContent=out.join('\n');
+      var b=document.getElementById('sgSibGo'); b.textContent='閉じる'; b.disabled=false; b.onclick=close;
+      document.getElementById('sgSibNo').style.display='none';
+    };
+  });
 }
 // ver.20261217.34: 雇用条件セットの空欄（［📋 不足抽出］と同じ決まり＋分野・業務区分）。「不要」にした欄・条件で出ない欄は数えない
 function _sgEmpBlanks(coId, idx, es){
@@ -82430,7 +82500,8 @@ function _sgEmpBar(){
   if(!P) return;
   var b=document.createElement('div'); b.id='sgEmpBar';
   b.style.cssText='position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:100030;max-width:720px;width:calc(100% - 24px);background:#7c2d12;color:#fff;border-radius:12px;padding:10px 14px;box-shadow:0 8px 30px rgba(0,0,0,.3);font-size:12.5px;line-height:1.6;display:flex;gap:10px;align-items:center;';
-  b.innerHTML='<div style="flex:1;">🖊 <b>サイン書類作成の途中です（'+_pdEsc(P.name)+'さん）</b><br>AIが押印済みの雇用条件書を読み取ります。③ <b>押印済みの書類と見比べて中身を確かめ、［💾 保存］</b>を押してください（<b>空欄が残っていると保存できません</b>。訳は［🤖 AI翻訳］で。要らない欄は「不要」に）。'+(P.inherited?'<br>前のセットから「不要」を<b>'+P.inherited+'か所</b>引き継いでいます。押印済みの書類に書いてある欄は「不要」を外して入れてください。':'')
+  b.innerHTML='<div style="flex:1;">🖊 <b>サイン書類作成の途中です（'+_pdEsc(P.name)+'さん）</b><br>AIが押印済みの雇用条件書を読み取ります。③ <b>押印済みの書類と見比べて中身を確かめ、［💾 保存］</b>を押してください（<b>空欄が残っていると保存できません</b>。訳は［🤖 AI翻訳］で。要らない欄は「不要」に）。'+(P.inherited?'<br>AIが読んで空のまま残った欄のうち<b>'+P.inherited+'か所</b>を「不要」にしました（前のセットで不要だった欄・押印済みの書類にふつう書かれない欄）。要る欄は「不要」を外して入れてください。':'')
+    +(P.mismatch?'<br>⚠️ <b>1-5と1-6の食い違い</b>：'+_pdEsc(P.mismatch):'')
     +((P.taxNotes&&P.taxNotes.length)?'<br>🧮 税金・社会保険料は<b>案シスの計算で入れ直しました</b>（'+_pdEsc(P.taxNotes.join('／'))+'）':'')
     +(function(){ try{ var c=(cData||[]).find(function(x){ return x.id===P.caseId; }); var d=c?_sgEmpDateDiffs(c,P):[]; return d.length?'<br>📅 案件の'+d.map(function(x){ return _pdEsc(x.l)+'（案件 '+(x.cur||'空')+'／書類 '+x.doc+'）'; }).join('・')+'が書類と違います。保存のあとに合わせるか聞きます。':''; }catch(e){ return ''; } })()+'保存すると、④ この案件に紐づけて、サイン書類作成をAIに依頼するか聞きます。</div>'
     +'<div style="display:flex;flex-direction:column;gap:5px;"><button type="button" onclick="_sgEmpOpenSet()" style="font-size:11.5px;padding:5px 10px;border:none;background:#fff;color:#7c2d12;border-radius:6px;cursor:pointer;white-space:nowrap;font-weight:800;">セットを開く</button>'
@@ -82472,6 +82543,7 @@ async function _sgEmpAfterSave(){
   var co=(companies||[]).find(function(x){ return x.id===P.coId; });
   var es=co&&co.empSets?co.empSets[P.idx]:null;
   if(!c || !es){ _sgEmpCancel(); return; }
+  if(P.mismatch && !confirm('⚠️ 押印済みの1-5と1-6に食い違いがあります：\n'+P.mismatch+'\n\nこのまま進めますか？（会社に確かめるときは［キャンセル］）')) return;
   if(!confirm('雇用条件セット「'+(es.setName||'')+'」を保存しました。\n\n④ '+P.name+'さんの案件にこのセットを紐づけて、サイン書類作成をAIに依頼しますか？\n（押印済みの1-5・1-6を組み込む）\n\n［キャンセル］なら、紐づけも依頼もしません（このまま直して、もう一度［💾 保存］してもかまいません）')) return;
   // 紐づけ（_toggleEmpSetLink と同じ書き方。画面の一覧は開かない）
   var newVal=String(P.idx), old=c.empSetIdx, upd={ emp_set_idx:newVal, updated_at:new Date().toISOString() };
@@ -82500,6 +82572,7 @@ async function _sgEmpAfterSave(){
   }catch(e){window.__ofErr&&__ofErr(e)}
   window._sgEmpPending=null; _sgEmpPendingSave(); var b=document.getElementById('sgEmpBar'); if(b) b.remove();
   var ok=await _sgAiSend(c.id, { oshiin:true });
+  try{ await _sgEmpSiblings(c, P, es); }catch(e){window.__ofErr&&__ofErr(e)}   // ver.20261217.46: 同じ案件名・同じ会社のほかの人にも
   if(ok===false) showToast('⚠️ セットは紐づけましたが、サイン書類作成はAIに依頼できませんでした（上の理由を見て、案件のタスクから［🤖 AI依頼］してください）', 12000);
 }
 // ===== ver.20261216.22: タスクに［🤖 AI依頼］と［カンボジア依頼］を両方置く =====
@@ -103251,7 +103324,7 @@ function _empAiFieldMap(){
     sec.fields.forEach(function(f){ m[f.k]=f.l; if(f.tr) m[f.k+'En']=f.l+'（翻訳）'; });
   });
   // ver.20261217.43: サイン書類作成の途中（押印済みの雇用条件書）だけ、雇用契約期間と作成日も読む（案件の値＝Saysayが使う値と照らし合わせるため。セットには入れない）
-  try{ if(typeof _sgEmpPendingLoad==='function' && _sgEmpPendingLoad()){ m._contractStart='雇用契約期間の始まり（YYYY-MM-DD）'; m._contractEnd='雇用契約期間の終わり（YYYY-MM-DD）'; m._docCreateDate='雇用条件書・雇用契約書の作成日（YYYY-MM-DD）'; } }catch(e){}
+  try{ if(typeof _sgEmpPendingLoad==='function' && _sgEmpPendingLoad()){ m._contractStart='雇用契約期間の始まり（YYYY-MM-DD）'; m._contractEnd='雇用契約期間の終わり（YYYY-MM-DD）'; m._docCreateDate='雇用条件書・雇用契約書の作成日（YYYY-MM-DD）'; m._mismatch='雇用契約書（1-5）と雇用条件書（1-6）で食い違っている所（氏名・契約期間・作成日・賃金・就業場所など。短く。無ければ空。1-5が無ければ「1-5が無い」）'; } }catch(e){}
   return m;
 }
 // ver.20261130.09: AIの答えに入っている手当の番号ぶん、画面に行が無ければ addDynAllowanceRow で足す
