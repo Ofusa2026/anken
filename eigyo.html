@@ -344,7 +344,7 @@ tr.row-over:hover,tr.row-soon:hover{background:#fde8e8;}
     <div>
       <h1 class="page-title">営業管理システム</h1>
       <div class="page-subtitle">登録支援機関登録簿ベースの新規開拓リスト</div>
-      <div class="ver">ver.20261216.09</div>
+      <div class="ver">ver.20261217.01</div>
     </div>
     <div class="toolbar" style="display:none;"></div>
   </div>
@@ -1414,20 +1414,27 @@ function resetFilters(){
 }
 // 担当者は営業担当の4名に固定
 // ver.20261029.01: 案件担当者（案シスで書類を担当する人）。案シスのチーム設定（書類部）から読む。読めないときの予備
-var CASE_STAFF = ['大盛　南美','内田　海帆','陳　雅琦','村山　七虹','清水　星吏','マッタ　綾子','神出　紘陽','金丸　瑞希','中原　有博','山内　七月','宮澤　朋宏','町田　善洋'];
+//   ver.20261217.01: 名前は手書きしない。書類部の社員＋パートのうち登録支援機関担当者に入れた人（settings.shien_staff_extra）。5分ごとに読み直す
+//   ⚠️ 案シス（index.html の _kpCsPick）と同じ決まり。変えるときは両方
+var CASE_STAFF = [], _caseStaffAt = 0;
 function loadCaseStaff(){
-  if(typeof _sb==='undefined' || !_sb || window._caseStaffLoaded) return;
-  window._caseStaffLoaded=true;
-  _sb.from('settings').select('value').eq('key','team_data').maybeSingle().then(function(r){
+  if(typeof _sb==='undefined' || !_sb || Date.now()-_caseStaffAt<5*60000) return;
+  _caseStaffAt=Date.now();
+  _sb.from('settings').select('key,value').in('key',['team_data','shien_staff_extra']).then(function(r){
+    if(!r || r.error){ _caseStaffAt=0; return; }
     try{
-      var v=r&&r.data&&r.data.value; var t=(typeof v==='string')?JSON.parse(v):v;
-      var tm=(t&&t.teams||[]).filter(function(x){ return x.name==='書類部'; })[0];
-      var L=(tm&&tm.members||[]).filter(function(m){ return m && m.name && m.role!=='パート'; }).map(function(m){ return m.name; });
-      if(L.length) CASE_STAFF=L;
-    }catch(e){}
-  });
+      var g={}; (r.data||[]).forEach(function(x){ g[x.key]=(typeof x.value==='string')?JSON.parse(x.value||'null'):x.value; });
+      var ok={}; (g.shien_staff_extra||[]).forEach(function(x){ if(x && x.name) ok[x.name]=1; });
+      var tm=((g.team_data&&g.team_data.teams)||[]).filter(function(x){ return x && x.name==='書類部'; })[0];
+      var L=((tm&&tm.members)||[]).filter(function(m){ return m && m.name && (m.role!=='パート' || ok[m.name]); }).map(function(m){ return m.name; });
+      if(!L.length || JSON.stringify(L)===JSON.stringify(CASE_STAFF)) return;
+      CASE_STAFF=L;
+      document.querySelectorAll('select[data-cs]').forEach(function(x){ var v=x.value; x.innerHTML=csOptions(v); x.value=v; });   // もう出ている選択肢も入れ替える
+    }catch(e){ console.warn('[案件担当の一覧]', e); }
+  }, function(){ _caseStaffAt=0; });
 }
 function csOptions(val){
+  loadCaseStaff();
   var L=CASE_STAFF.slice(); if(val && L.indexOf(val)<0) L.unshift(val);
   return '<option value="">—</option>'+L.map(function(s){ return '<option value="'+esc(s)+'"'+(s===val?' selected':'')+'>'+esc(s.split(/[\s　]/)[0])+'</option>'; }).join('');
 }
@@ -1932,7 +1939,7 @@ function renderDrawer(){
   +   '<label>営業ランク</label><select id="eLeadRank" onchange="this.removeAttribute(\'data-auto\')">'+rankOpts(x.lead_rank).map(function(r){return '<option'+((r===(x.lead_rank||''))?' selected':'')+'>'+esc(r||'（未評価）')+'</option>';}).join('')+'</select>'
   +   '<label>パイプライン</label><div><label style="display:inline-flex;align-items:center;gap:8px;font-size:14px;cursor:pointer;color:#1F4E79;font-weight:800;"><input type="checkbox" id="ePipe" '+(plIn(x)?'checked':'')+' onchange="plToggle(\''+esc(x.reg_no)+'\',this.checked,this)" style="width:18px;height:18px;"> 🧭 パイプラインに入れる</label><div class="sub" style="font-size:11.5px;margin-top:2px;">チェックすると、サイドバーの「🧭 パイプライン」に並びます（担当はこの画面の担当者）</div></div>'
   +   '<label>菅沼獲得案件</label><div><label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;color:#c05621;font-weight:600;"><input type="checkbox" id="eSugaKakutoku" '+(x.suga_kakutoku?'checked':'')+' onchange="toggleSugaKakutoku(this.checked)" style="width:16px;height:16px;"> 🤝 菅沼さんが獲得した登録支援機関</label><div class="sub" style="font-size:11.5px;margin-top:2px;">スガシスの「獲得案件管理」で、2026/10/15以降の依頼数・許可実績が集計されます</div></div>'
-  +   '<label>案件担当者</label><div><select id="eCaseStaff" onchange="saveCaseStaff(curLead.reg_no,this.value,curLead.support_org_id,function(){ curLead.case_staff=el(\'eCaseStaff\').value||null; _PL.data=null; })">'+csOptions(x.case_staff||'')+'</select><div class="sub" style="font-size:11.5px;margin-top:2px;">案シスで書類を担当する人（営業担当とは別）。案シスの登録支援機関と紐づいていれば、案シスの担当も変わります</div></div>'
+  +   '<label>案件担当者</label><div><select id="eCaseStaff" data-cs="1" onchange="saveCaseStaff(curLead.reg_no,this.value,curLead.support_org_id,function(){ curLead.case_staff=el(\'eCaseStaff\').value||null; _PL.data=null; })">'+csOptions(x.case_staff||'')+'</select><div class="sub" style="font-size:11.5px;margin-top:2px;">案シスで書類を担当する人（営業担当とは別）。案シスの登録支援機関と紐づいていれば、案シスの担当も変わります</div></div>'
   +   '<label>担当者</label><select id="eStaff"><option value="">（未設定）</option>'
   +     staffOptions.map(function(s){return '<option'+(s===x.staff?' selected':'')+'>'+esc(s)+'</option>';}).join('')+'</select>'
   +   '<input type="hidden" id="eDocMethod" value="'+esc(x.doc_method||'')+'">'
@@ -8930,7 +8937,7 @@ function renderPipeline(){
       +'<td style="'+td+'white-space:nowrap;"><input type="number" min="0" value="'+(l.hr_potential_apps!=null?esc(l.hr_potential_apps):(l.hr_monthly_apps!=null?esc(l.hr_monthly_apps):''))+'" placeholder="—" title="当社に月に何件くらい依頼が来そうか（詳細の「依頼見込み」）" onchange="plSave(\''+R+'\',{hr_potential_apps:this.value===\'\'?null:parseInt(this.value,10), hr_share:null},\'申請見込みを保存しました\')" style="'+inp+'width:80px;text-align:right;font-weight:800;color:#1d4ed8;">件</td>'
       +'<td style="'+td+'white-space:nowrap;">'+plShareCell(l,R,inp)+'</td>'
       +'<td style="'+td+'"><select onchange="plSetStaff(\''+R+'\',this.value)" style="'+inp+'"><option value="">—</option>'+STAFF_SEED.map(function(s){ var kk=s.split(/[\s　]/)[0]; return '<option value="'+esc(s)+'"'+(plStaffKey(l.staff)===kk||l.staff===s?' selected':'')+'>'+esc(kk)+'</option>'; }).join('')+'</select></td>'
-      +'<td style="'+td+'"><select onchange="saveCaseStaff(\''+R+'\',this.value,\''+esc(l.support_org_id||'')+'\',function(){ loadPipeline(true); })" style="'+inp+'">'+csOptions(l.case_staff||'')+'</select></td>'
+      +'<td style="'+td+'"><select data-cs="1" onchange="saveCaseStaff(\''+R+'\',this.value,\''+esc(l.support_org_id||'')+'\',function(){ loadPipeline(true); })" style="'+inp+'">'+csOptions(l.case_staff||'')+'</select></td>'
       +'<td style="'+td+'"><select onchange="plMove(\''+R+'\',this.value)" style="'+inp+'font-weight:700;color:'+col.c+';border-color:'+col.c+'66;">'+PL_COLS.map(function(x){ return '<option value="'+x.k+'"'+(x.k===k?' selected':'')+'>'+x.l+'</option>'; }).join('')+'</select></td>'
       +'<td style="'+td+'min-width:96px;">'+ilProb(l.reg_no,l.close_prob).replace('inlineSave(','plProbSave(').replace('font-size:12px;','font-size:14px;').replace('padding:3px 2px;','padding:6px 4px;')+'</td>'
       +'<td style="'+td+'white-space:nowrap;">'+res+'</td>'
