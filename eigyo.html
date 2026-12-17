@@ -344,7 +344,7 @@ tr.row-over:hover,tr.row-soon:hover{background:#fde8e8;}
     <div>
       <h1 class="page-title">営業管理システム</h1>
       <div class="page-subtitle">登録支援機関登録簿ベースの新規開拓リスト</div>
-      <div class="ver">ver.20261217.01</div>
+      <div class="ver">ver.20261217.02</div>
     </div>
     <div class="toolbar" style="display:none;"></div>
   </div>
@@ -7238,7 +7238,7 @@ function renderSeminarList(){
       + (all?'<td style="'+td+'white-space:nowrap;">'+esc(semMap[x.seminar_id]?semLabel(semMap[x.seminar_id]):x.seminar_id)+'</td>':'')
       + '<td class="sub" style="'+td+'white-space:nowrap;">'+esc(ds)+'</td>'
       + '<td style="'+td+'">'+co+'</td>'
-      + '<td style="'+td+'white-space:nowrap;"><b>'+esc(x.scale||'—')+'</b>'+(L&&L.supporter_count!=null?'<div class="sub" style="font-size:11px;">営シス '+esc(L.supporter_count)+'人</div>':'')+'</td>'
+      + '<td style="'+td+'white-space:nowrap;">'+semScaleCell(x,R)+'</td>'
       + '<td style="'+td+'white-space:nowrap;">'+stSel+'</td>'
       + '<td style="'+td+'font-size:12.5px;">'+telHtml+'</td>'
       + '<td style="'+td+'">'+callHtml+'</td>'
@@ -7270,7 +7270,30 @@ function semAttKind(a){
 }
 function semFSave(){ try{ localStorage.setItem('semFilter',JSON.stringify(_semF)); }catch(e){} }
 function semStatusOf(x){ return x._lead ? (x._lead.status||'') : '（未登録）'; }
-function semIsSmall(x){ return /50名以下/.test(x.scale||''); }
+function semIsSmall(x){ var n=x._lead&&x._lead.supporter_count; if(n!=null && n!=='') return Number(n)<=50; return /50名以下/.test(x.scale||''); }
+/* ver.20261217.02: 支援人数をセルで見て・その場で入れられるように（営業リストの支援者数に保存） */
+function semScaleCell(x,R){
+  var L=x._lead, n=L?L.supporter_count:null, has=(n!=null&&n!=='');
+  var col=has?(Number(n)>50?'#276749':'#a0aec0'):'#a0aec0';
+  var h='';
+  if(L){
+    h+='<div style="display:flex;align-items:center;gap:3px;"><input type="number" min="0" step="1" value="'+(has?esc(n):'')+'" placeholder="人数" onchange="semSetSupporter(\''+R+'\',this.value)" title="支援人数（営業リストの支援者数）。入れるとすぐ保存します" style="width:64px;font-size:13px;font-weight:700;padding:2px 4px;border:1px solid var(--line);border-radius:6px;color:'+col+';text-align:right;"><span style="font-size:12px;">人</span></div>';
+  } else if(!x.scale){
+    h+='<span class="sub">—</span>';
+  }
+  if(x.scale) h+='<div class="sub" style="font-size:11px;margin-top:2px;">'+(L?'申込：':'')+'<b style="color:var(--text);">'+esc(x.scale)+'</b></div>';
+  return h;
+}
+function semSetSupporter(reg,v){
+  if(!reg) return;
+  v=String(v||'').replace(/[^0-9]/g,''); var n=v===''?null:parseInt(v,10);
+  _sb.from('eigyo_leads').update({supporter_count:n, updated_at:new Date().toISOString()}).eq('reg_no',reg).then(function(r){
+    if(r.error){ alert('保存エラー：'+r.error.message); return; }
+    _semRows.forEach(function(y){ if(y.reg_no===reg && y._lead) y._lead.supporter_count=n; });
+    if(typeof _PL!=='undefined') _PL.data=null;
+    autosaveToast(n==null?'✓ 支援人数を消しました':'✓ 支援人数を '+n+'人 にしました');
+  });
+}
 // 架電状況：セミナー開催日以降の架電で判定
 function semCallState(x){
   var sm=(_seminars.filter(function(s){ return s.id===x.seminar_id; })[0]||{}).held_on||'';
@@ -7511,8 +7534,8 @@ function exportSeminarCsv(){
   var d=_semRows||[]; if(!d.length){ alert('データがありません'); return; }
   var semMap={}; _seminars.forEach(function(s){ semMap[s.id]=s; });
   function q(v){ v=(v==null?'':String(v)); return '"'+v.replace(/"/g,'""')+'"'; }
-  var lines=[['セミナー','申込日時','会社名','出席者','規模','出欠','営業ステータス','登録番号','電話','メール','メモ'].map(q).join(',')];
-  d.forEach(function(x){ lines.push([semMap[x.seminar_id]?semLabel(semMap[x.seminar_id]):x.seminar_id, x.applied_at, x.company, x.attendees, x.scale, x.attendance, x._lead?x._lead.status:'', x.reg_no, x.tel, x.email, x.memo].map(q).join(',')); });
+  var lines=[['セミナー','申込日時','会社名','出席者','規模','支援人数','出欠','営業ステータス','登録番号','電話','メール','メモ'].map(q).join(',')];
+  d.forEach(function(x){ lines.push([semMap[x.seminar_id]?semLabel(semMap[x.seminar_id]):x.seminar_id, x.applied_at, x.company, x.attendees, x.scale, (x._lead&&x._lead.supporter_count!=null?x._lead.supporter_count:''), x.attendance, x._lead?x._lead.status:'', x.reg_no, x.tel, x.email, x.memo].map(q).join(',')); });
   var blob=new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv;charset=utf-8;'});
   var a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='セミナー_'+(_semSel||'all')+'.csv'; document.body.appendChild(a); a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); },100);
 }
