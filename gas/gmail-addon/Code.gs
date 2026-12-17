@@ -1,5 +1,10 @@
 // ============================================================
-// アンシスに保存（Gmail アドオン） ver.2.3
+// アンシスに保存（Gmail アドオン） ver.2.5
+//   ver.2.5（2026/12/17）：見回り（AI）が「4. 企業押印済」に自動保存した添付にも「✅保存済み：4. 企業押印済（AI自動保存）」と出す（oshiin_autosave を見る）
+//   ver.2.4（2026/12/17）：押印済みが返ってきたら［📄 スキャン作成に進める］
+//            ・🖊 押印書類 の画面（候補にチェック）と、押印済みに保存したあとの画面にボタン
+//            ・押すと RPC oshiin_scan_go：ステータスを「スキャン書類作成」にし、書類エージェント（AI）にスキャン作成を依頼
+//              （AIで作れない在留資格は、スキャン作成タスクを「依頼」にして人に回す）
 //   ver.2.3（2026/12/17）：1-6確認の返事
 //            ・スレッドに1-6確認リンク（docs/1_6.html?review=…）があると、いちばん上に「📝 1-6確認の返事」が出る
 //            ・企業がメールで「この内容で進めてください」と返してきたとき、［✅ この内容で進める］を押すと
@@ -100,6 +105,7 @@ function getCtx_(e, fresh) {
     oshiin: /押印/.test(threadText_(msg)),
     rv: rv16Find_(msg, g.person)   // ver.2.3：1-6確認リンク（このスレッドの）
   };
+  autoSavedMerge_(ctx, ids);       // ver.2.5：見回り（AI）が「4. 企業押印済」に保存した添付にも ✅ を付ける
   saveCtx_(e, ctx);
   return ctx;
 }
@@ -157,6 +163,14 @@ function buildCard_(e, st, ctx) {
   sec.addWidget(CardService.newTextButton().setText('🔍 探す')
     .setOnClickAction(CardService.newAction().setFunctionName('onSearch').setParameters({ mode: st.mode })));
   card.addSection(sec);
+  // ver.2.4：押印済みが返ってきたら、スキャン作成に進める（チェックした申請人）
+  if (multi && cands.length) {
+    var ss = CardService.newCardSection().setHeader('📄 押印済みが返ってきたら');
+    ss.addWidget(CardService.newTextParagraph().setText('<font color="#64748b">上でチェックした申請人を「スキャン書類作成」に進め、書類エージェント（AI）がスキャン一式と申請前チェックを作ります。押印済みは先に「🖊 押印済みに保存」で保存してください。</font>'));
+    ss.addWidget(CardService.newTextButton().setText('📄 スキャン作成に進める（AIが作る）')
+      .setOnClickAction(CardService.newAction().setFunctionName('onScanAsk').setParameters({ mode: st.mode })));
+    card.addSection(ss);
+  }
 
   // 添付
   var as = CardService.newCardSection().setHeader('保存する添付');
@@ -389,6 +403,10 @@ function onSave(e) {
     rsec.addWidget(CardService.newTextButton().setText('📁 ' + f.names.join('・') + (mode === 'oshiin' ? '（' + f.name + '）' : '') + ' を開く')
       .setOpenLink(CardService.newOpenLink().setUrl(f.url)));
   });
+  if (mode === 'oshiin' && okNames.length && !pending) {   // ver.2.4
+    rsec.addWidget(CardService.newTextButton().setText('📄 この人たちをスキャン作成に進める（AIが作る）').setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+      .setOnClickAction(CardService.newAction().setFunctionName('onScanAsk').setParameters({ mode: mode, targets: JSON.stringify(targets) })));
+  }
   rsec.addWidget(CardService.newTextButton().setText('← 戻る').setTextButtonStyle(pending ? CardService.TextButtonStyle.TEXT : CardService.TextButtonStyle.FILLED)
     .setOnClickAction(CardService.newAction().setFunctionName('onBack').setParameters({ mode: mode })));
   var title = !okNames.length ? '保存できませんでした' : pending ? '⏸ 途中まで保存しました' : errs.length ? '⚠️ 一部保存しました' : '✅ 保存しました';
@@ -1167,6 +1185,44 @@ function jstMdHm_(iso) {
   return Utilities.formatDate(d, 'Asia/Tokyo', 'M/d HH:mm');
 }
 
+// ---------- 押印済み → スキャン作成（ver.2.4） ----------
+function scanCaseIds_(targets) {
+  return uniq_((targets || []).filter(function (t) { return /^case\|/.test(t); }).map(function (t) { return t.split('|')[1]; }));
+}
+function onScanAsk(e) {
+  var targets = e.parameters.targets ? JSON.parse(e.parameters.targets) : formVals_(e, 'target');
+  var ids = scanCaseIds_(targets);
+  if (!ids.length) return toast_('スキャン作成に進める申請人にチェックを入れてください');
+  var rows = [];
+  try { rows = sb_('cases', 'select=id,applicant,company,status&id=in.(' + ids.map(quote_).join(',') + ')'); } catch (err) {}
+  var c = CardService.newCardBuilder().setHeader(CardService.newCardHeader().setTitle('スキャン作成に進めますか？'));
+  var s = CardService.newCardSection();
+  s.addWidget(CardService.newTextParagraph().setText(
+    (rows.length ? rows : ids.map(function (id) { return { applicant: id }; })).map(function (r) {
+      return '・' + (r.applicant || '') + (r.company ? '（' + r.company + '）' : '') + (r.status ? '<br>　<font color="#64748b">いま：' + r.status + '</font>' : '');
+    }).join('<br>') + '<br><br>'
+    + '・ステータスを「スキャン書類作成」にします<br>・書類エージェント（AI）がスキャン一式と申請前チェックを作ります（特定技能・特定活動。それ以外は人に依頼）<br>'
+    + '・押印済みのファイルは「02 サイン・押印／4. 企業押印済」に入っているか確かめてから押してください'));
+  s.addWidget(CardService.newButtonSet()
+    .addButton(CardService.newTextButton().setText('📄 進める').setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+      .setOnClickAction(CardService.newAction().setFunctionName('onScanGo').setParameters({ ids: JSON.stringify(ids) })))
+    .addButton(CardService.newTextButton().setText('戻る').setOnClickAction(CardService.newAction().setFunctionName('onRvBack'))));
+  c.addSection(s);
+  return CardService.newActionResponseBuilder().setNavigation(CardService.newNavigation().pushCard(c.build())).build();
+}
+function onScanGo(e) {
+  var ids = JSON.parse(e.parameters.ids || '[]');
+  var me = Session.getActiveUser().getEmail(), name = staffNameByEmail_(me);
+  var r = sbRpc_('oshiin_scan_go', { p_case_ids: ids, p_by: name });
+  var msg = (r && r.msg) || ('⚠️ 進められませんでした：' + ((r && r.error) || '通信エラー'));
+  var c = CardService.newCardBuilder().setHeader(CardService.newCardHeader().setTitle(r && r.ok ? '📄 スキャン作成に進めました' : '⚠️ 進められませんでした'));
+  c.addSection(CardService.newCardSection().addWidget(CardService.newTextParagraph().setText(String(msg).replace(/\n/g, '<br>')))
+    .addWidget(CardService.newTextButton().setText('← 戻る').setOnClickAction(CardService.newAction().setFunctionName('onRvBack'))));
+  return CardService.newActionResponseBuilder()
+    .setNotification(CardService.newNotification().setText(r && r.ok ? '📄 スキャン作成に進めました' : '⚠️ 進められませんでした'))
+    .setNavigation(CardService.newNavigation().updateCard(c.build())).build();
+}
+
 // ---------- 補助 ----------
 function getMessage_(e) {
   GmailApp.setCurrentMessageAccessToken(e.gmail.accessToken);
@@ -1211,4 +1267,24 @@ function update_(card) {
 }
 function toast_(t) {
   return CardService.newActionResponseBuilder().setNotification(CardService.newNotification().setText(t)).build();
+}
+
+// ---------- 見回り（AI）が保存した押印済み（ver.2.5） ----------
+// 「押印済み 自動保存の見回り」（定期タスク）がこのスレッドの添付を「4. 企業押印済」に保存していれば、
+// oshiin_autosave に（メールID・元のファイル名）で残っている。同じ添付に「✅保存済み：4. 企業押印済（AI自動保存）」を付ける。
+function autoSavedMerge_(ctx, ids) {
+  try {
+    if (!ids || !ids.length || !(ctx.atts || []).length) return;
+    var rows = sb_('oshiin_autosave', 'select=message_id,file_name,folder_kind,case_id&message_id=in.(' + ids.join(',') + ')&limit=200');
+    if (!rows.length) return;
+    ctx.saved = ctx.saved || {};
+    ctx.atts.forEach(function (a) {
+      var mid = String(a.key).split(':')[0];
+      var hit = rows.filter(function (r) { return r.message_id === mid && r.file_name === a.name; });
+      if (!hit.length) return;
+      var label = hit[0].folder_kind === 'person' ? '人材フォルダ（AI自動保存）' : '4. 企業押印済（AI自動保存）';
+      var list = ctx.saved[a.key] || (ctx.saved[a.key] = []);
+      if (list.indexOf(label) < 0) list.push(label + (hit.length > 1 ? '×' + hit.length + '人' : ''));
+    });
+  } catch (err) { console.error('autoSavedMerge_', err); }
 }
