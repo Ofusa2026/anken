@@ -1,5 +1,10 @@
 // ============================================================
-// アンシスに保存（Gmail アドオン） ver.2.2
+// アンシスに保存（Gmail アドオン） ver.2.3
+//   ver.2.3（2026/12/17）：1-6確認の返事
+//            ・スレッドに1-6確認リンク（docs/1_6.html?review=…）があると、いちばん上に「📝 1-6確認の返事」が出る
+//            ・企業がメールで「この内容で進めてください」と返してきたとき、［✅ この内容で進める］を押すと
+//              確認リンクに「変更なし」で回答したのと同じ扱い（RPC review_submit・answers.via='gmail_addon'・押した担当者とメールを記録）
+//            ・あとはDB（doc_reviews_flow）が動く：ステータスは「サイン書類作成」、認定・変更はサイン書類作成を🤖 AIに依頼
 //   ver.2.2：さらに速く
 //            ・保存：ファイルを同時にアップロード（5MBまでのファイル。大きいものは1件ずつ）。フォルダの確認と同じファイルの確認も同時に
 //            ・パネルを開く：アンシスへの問い合わせを2回にまとめ、保存済みの印の確認も同時に
@@ -25,7 +30,7 @@
 //
 // ■ 初期設定（スクリプトプロパティ）
 //   SUPABASE_URL  = https://ehwlgbwpycglmopiqyty.supabase.co
-//   SUPABASE_KEY  = Supabase の service_role キー（案件・会社を読むだけに使う）
+//   SUPABASE_KEY  = Supabase の service_role キー（案件・会社を読む／1-6確認の回答を送る review_submit に使う）
 //   ※ アドオンを使う人からはスクリプトプロパティは見えません。
 // ============================================================
 
@@ -67,7 +72,7 @@ function onRefresh(e) {
 
 // ---------- 開いているメールの情報（10分覚える） ----------
 // { from, atts, saved, cands:{person, company, oshiin}, oshiin }
-function ctxKey_(e) { return 'ctx22:' + e.gmail.messageId; }
+function ctxKey_(e) { return 'ctx23:' + e.gmail.messageId; }
 function loadCtx_(e) {
   try { var v = CacheService.getUserCache().get(ctxKey_(e)); if (v) return JSON.parse(v); } catch (err) {}
   return null;
@@ -92,7 +97,8 @@ function getCtx_(e, fresh) {
     atts: listThreadAttachments_(msg),
     saved: saved,
     cands: { person: g.person, company: g.company, oshiin: g.oshiin },
-    oshiin: /押印/.test(threadText_(msg))
+    oshiin: /押印/.test(threadText_(msg)),
+    rv: rv16Find_(msg, g.person)   // ver.2.3：1-6確認リンク（このスレッドの）
   };
   saveCtx_(e, ctx);
   return ctx;
@@ -109,6 +115,9 @@ function buildCard_(e, st, ctx) {
 
   var card = CardService.newCardBuilder()
     .setHeader(CardService.newCardHeader().setTitle('アンシスに保存').setSubtitle(from || ''));
+
+  // ver.2.3：1-6確認の返事（スレッドに確認リンクがあるとき）
+  rv16Section_(card, ctx);
 
   // 種類の切り替え
   var sw = CardService.newCardSection();
@@ -1061,6 +1070,101 @@ function safeQuery_(query) {
   return String(query).replace(/[^A-Za-z0-9\-._~%&=]/g, function (c) {
     return c.charCodeAt(0) < 128 ? '%' + ('0' + c.charCodeAt(0).toString(16).toUpperCase()).slice(-2) : encodeURIComponent(c);
   });
+}
+
+// ---------- 1-6確認の返事（ver.2.3） ----------
+// スレッドの本文から確認リンクのトークンを拾う（大房から送った案内文・企業の返信の引用どちらでも）。
+// 無ければ、件名・本文が1-6の話で、候補の申請人に回答待ちのリンクがあればそれを出す。
+function rv16Find_(msg, persons) {
+  try {
+    var txt = threadMsgs_(msg).map(function (m) { return bodyOf_(m); }).join('\n') + '\n' + msg.getSubject();
+    var toks = uniq_((txt.match(/[?&]review=[A-Za-z0-9_-]{8,}/g) || []).map(function (x) { return x.replace(/^[?&]review=/, ''); })).slice(0, 5);
+    var cols = 'select=id,token,status,case_ids,answered_at,answers,due_at,created_at,people:snapshot->people,meta:snapshot->meta&doc=eq.1_6';
+    var rows = [];
+    if (toks.length) rows = sb_('doc_reviews', cols + '&token=in.(' + toks.join(',') + ')&order=created_at.desc');
+    if (!rows.length && /雇用条件書|雇用契約書|1-6|１－６|1－6/.test(txt)) {
+      var ids = (persons || []).filter(function (c) { return c.kind === 'case'; }).map(function (c) { return quote_(c.id); }).slice(0, 10);
+      if (ids.length) rows = sb_('doc_reviews', cols + '&status=eq.sent&case_ids=ov.{' + ids.join(',') + '}&order=created_at.desc&limit=3');
+    }
+    // 同じ人に新しいリンクがあるときは、閉じた古いリンクは出さない
+    return rows.filter(function (r) { return r.status !== 'closed'; }).slice(0, 3).map(function (r) {
+      var a = r.answers || {}, meta = r.meta || {};
+      return { token: r.token, status: r.status, at: r.answered_at || '', company: meta.company || '',
+        names: (r.people || []).map(function (p) { return p.name; }).filter(Boolean).join('・') || meta.applicant || '',
+        noChange: !!a.no_change && !(a.changes || []).length && !String(a.memo || '').trim(), via: a.via || '' };
+    });
+  } catch (err) { console.error('rv16Find_', err); return []; }
+}
+function rv16Section_(card, ctx) {
+  var list = ctx.rv || [];
+  if (!list.length) return;
+  var sec = CardService.newCardSection().setHeader('📝 1-6確認の返事');
+  list.forEach(function (r) {
+    var who = (r.company ? r.company + '／' : '') + (r.names ? r.names + 'さん' : '');
+    if (r.status === 'sent') {
+      sec.addWidget(CardService.newDecoratedText().setTopLabel('回答待ち').setText(who || '（確認リンク）').setWrapText(true));
+      sec.addWidget(CardService.newTextButton().setText('✅ この内容で進める（変更なしで回答）')
+        .setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+        .setOnClickAction(CardService.newAction().setFunctionName('onRvAsk').setParameters({ token: r.token, who: who })));
+    } else {
+      var how = r.noChange ? '変更なし' : '変更あり・メモあり';
+      var by = r.via === 'gmail_addon' ? '・メールの返事で' : (r.via === 'mail_button' ? '・メールのボタンで' : '');
+      sec.addWidget(CardService.newDecoratedText().setTopLabel('回答済み（' + how + by + '）' + (r.at ? ' ' + jstMdHm_(r.at) : ''))
+        .setText(who || '（確認リンク）').setWrapText(true));
+    }
+  });
+  sec.addWidget(CardService.newTextParagraph().setText('<font color="#64748b">企業から「この内容で進めてください」という返事が来たら押してください。確認リンクで「変更なし」と答えたのと同じになり、ステータスが「サイン書類作成」に進みます（認定・変更はAIがサイン書類を作ります）。</font>'));
+  card.addSection(sec);
+}
+// 押す前の確認
+function onRvAsk(e) {
+  var who = e.parameters.who || '';
+  var c = CardService.newCardBuilder().setHeader(CardService.newCardHeader().setTitle('この内容で進めますか？').setSubtitle(who));
+  var s = CardService.newCardSection();
+  s.addWidget(CardService.newTextParagraph().setText(
+    '企業からの返事を「1-5・1-6の内容で進めてください（変更なし）」として、確認リンクに回答します。<br><br>'
+    + '・ステータスが「サイン書類作成」に進みます<br>・認定・変更は、サイン書類作成を🤖 AIに頼みます（更新は電子署名URL）<br>'
+    + '・押した人とこのメールが記録に残ります<br>・<b>回答は1回だけ</b>です。変更の希望が書いてあるときは押さないでください'));
+  s.addWidget(CardService.newButtonSet()
+    .addButton(CardService.newTextButton().setText('✅ 進める').setTextButtonStyle(CardService.TextButtonStyle.FILLED)
+      .setOnClickAction(CardService.newAction().setFunctionName('onRvGo').setParameters({ token: e.parameters.token, who: who })))
+    .addButton(CardService.newTextButton().setText('戻る').setOnClickAction(CardService.newAction().setFunctionName('onRvBack'))));
+  c.addSection(s);
+  return CardService.newActionResponseBuilder().setNavigation(CardService.newNavigation().pushCard(c.build())).build();
+}
+function onRvBack(e) {
+  return CardService.newActionResponseBuilder().setNavigation(CardService.newNavigation().popCard()).build();
+}
+function onRvGo(e) {
+  var tok = e.parameters.token, who = e.parameters.who || '';
+  var msg = getMessage_(e);
+  var me = Session.getActiveUser().getEmail(), name = staffNameByEmail_(me);
+  var ans = { no_change: true, changes: [], confirms: {}, memo: '', via: 'gmail_addon', by: name, by_email: me,
+    mail: { message_id: msg.getId(), from: msg.getFrom(), subject: msg.getSubject(), date: msg.getDate().toISOString(), excerpt: cutBytes_(bodyOf_(msg).replace(/\s+/g, ' ').trim(), 600) },
+    sent_at: new Date().toISOString() };
+  var r = sbRpc_('review_submit', { p_token: tok, p_answers: ans });
+  var note;
+  if (r && r.ok) note = '✅ ' + (who ? who + '：' : '') + '「変更なし」で回答しました。ステータスはサイン書類作成に進みます';
+  else note = '⚠️ 送れませんでした：' + ({ already_answered: 'もう回答済みです', closed: 'このリンクは閉じています（新しいリンクがあります）', expired: 'リンクの期限が切れています', not_found: 'リンクが見つかりません' }[(r || {}).error] || (r && r.error) || '通信エラー');
+  var ctx = getCtx_(e, true);
+  return CardService.newActionResponseBuilder()
+    .setNotification(CardService.newNotification().setText(note))
+    .setNavigation(CardService.newNavigation().popToRoot().updateCard(buildCard_(e, { mode: ctx.oshiin ? 'oshiin' : 'person', q: '' }, ctx))).build();
+}
+function sbRpc_(fn, args) {
+  var p = PropertiesService.getScriptProperties();
+  var base = (p.getProperty('SUPABASE_URL') || 'https://ehwlgbwpycglmopiqyty.supabase.co').replace(/\/$/, '');
+  var key = String(p.getProperty('SUPABASE_KEY') || '').replace(/\s+/g, '');
+  var headers = /^sb_/.test(key) ? { apikey: key } : { apikey: key, Authorization: 'Bearer ' + key };
+  try {
+    var res = UrlFetchApp.fetch(base + '/rest/v1/rpc/' + fn, { method: 'post', contentType: 'application/json', headers: headers, payload: JSON.stringify(args), muteHttpExceptions: true });
+    if (res.getResponseCode() >= 300) { console.error('rpc', fn, res.getContentText()); return { ok: false, error: 'HTTP ' + res.getResponseCode() }; }
+    return JSON.parse(res.getContentText() || '{}');
+  } catch (err) { console.error('rpc', fn, err); return { ok: false, error: String(err) }; }
+}
+function jstMdHm_(iso) {
+  var d = new Date(iso); if (isNaN(d)) return '';
+  return Utilities.formatDate(d, 'Asia/Tokyo', 'M/d HH:mm');
 }
 
 // ---------- 補助 ----------
