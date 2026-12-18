@@ -7518,7 +7518,7 @@ try{
   window.addEventListener('unhandledrejection', function(ev){ __ofErr(ev && ev.reason, 'promise'); });
 }catch(_){}
 // ===== /エラー記録 =====
-var OFUSA_VERSION = 'ver.20261218.20';
+var OFUSA_VERSION = 'ver.20261218.21';
 var TOKUREI_CARD_DAYS = 21;   // ver.20261029.08: 期限の「⚖️ 特例期限」のカードと一覧に出す日数はここだけ（14日 → 21日）。起動直後にカードを描くので上に置く
 
 // ver.20260909.01: 「許可された在留期間」の選択肢（1ヶ月刻み・1ヶ月〜5年）＋その他。O-Link新規案件依頼の「現在の在留期間」と値の形式を統一し、intake流し込み値（例：1年6ヶ月）がそのまま一致・表示されるようにする
@@ -11044,6 +11044,7 @@ function _bnavSlotPick(){
   document.body.appendChild(ov);
 }
 var WHATS_NEW = [
+  { version:'ver.20261218.21', date:'2026-12-18', notify:true, part:false, items:['🤖 <b>［🤖 AIが確認済み］の一覧から、担当✓を付けた書類は消える</b>ようにしました（確認事項のタブ・「未確認のUP書類」の両方）。残っているのは、まだ担当が見ていない書類だけです。件数も担当✓がまだの分だけ数えます'] },
   { version:'ver.20261218.20', date:'2026-12-18', notify:false, part:false, items:['📝 所属機関の「フォーム未回答」：案件に<b>「雇用条件いらない」</b>の印を付けた分は、雇用条件を見ないようにしました（株式会社水貝製作所の技人国2名に付けました）。'] },
   { version:'ver.20261218.19', date:'2026-12-18', notify:true, part:false, items:['🤖 <b>「未確認のUP書類」（申請人・所属機関）にも［🤖 AIが確認済み］</b>を付けました。上のボタンで［📤 未確認］と切り替えます。中身は確認事項の「🤖 AIが確認済み」と同じで、<b>案件名・書類名・AIのメモ</b>が見られます（見るだけ）。今日／昨日／7日、自分／全員で絞れます'] },
   { version:'ver.20261218.18', date:'2026-12-18', notify:true, part:false, items:['🤖 サイン書類作成の［🤖 AI依頼］：<b>雇用条件セットが無い案件でも、そのまま頼める</b>ようにしました。オレンジの欄に押印済みの雇用条件書（1-5・1-6）を落として、下の［🤖 AIに依頼する］を押すだけです。<br>・AIが雇用条件セットを作り、担当のLINEに確認のカードを出します。<br>・✅ を押すと、この案件にセットを紐づけて、押印済みの1-5・1-6を組み込んでサイン書類作成をAIに依頼します（ステータスもそこで「サイン書類作成」にします）。'] },
@@ -72411,6 +72412,14 @@ function _aiOkRedraw(kind){
   if(!kind){ renderReview(); return; }
   if(document.getElementById('uploadNotifyModal') && window._uploadModalKind===kind) showUploadNotifyModal(kind);
 }
+// ver.20261218.21: 担当✓を付けたら、開いている［🤖 AIが確認済み］の一覧を描き直す（付けた書類を消す）
+function _aiOkRefreshIfOpen(){
+  clearTimeout(window._aiOkRfT);
+  window._aiOkRfT=setTimeout(function(){
+    try{ if(typeof reviewTab!=='undefined' && reviewTab==='aiOk' && document.getElementById('reviewContent')) renderReview(); }catch(e){}
+    try{ var b=document.getElementById('_upAiOkBody'); if(b && window._uploadModalTab==='aiok') renderReviewAiOkTab(b, window._uploadModalKind||'person'); }catch(e){}
+  }, 300);
+}
 function _uploadModalTabSet(tab){ window._uploadModalTab=tab; showUploadNotifyModal(window._uploadModalKind||'person'); }
 function renderReviewAiOkTab(el, kind){
   kind=kind||'';
@@ -72422,7 +72431,7 @@ function renderReviewAiOkTab(el, kind){
     window._aiOkLoading=window._aiOkLoading||{};
     if(!window._aiOkLoading[key]){
       window._aiOkLoading[key]=true;
-      var q=_sb.from('upload_notifications').select('id,case_id,company_id,company_name,doc_label,file_names,drive_url,ai_note,confirmed_at').eq('confirmed_by','書類エージェント(AI)').eq('ai_result','ok').gte('confirmed_at',_aiOkSince(d));
+      var q=_sb.from('upload_notifications').select('id,case_id,company_id,company_name,doc_label,file_names,drive_url,ai_note,confirmed_at,source').eq('confirmed_by','書類エージェント(AI)').eq('ai_result','ok').gte('confirmed_at',_aiOkSince(d));
       var u=_aiOkUntil(d); if(u) q=q.lt('confirmed_at',u);
       q.order('confirmed_at',{ascending:false}).limit(2000).then(function(r){
         window._aiOkLoading[key]=false;
@@ -72438,6 +72447,8 @@ function renderReviewAiOkTab(el, kind){
   var cos=(typeof companies!=='undefined'?companies:[]);
   var groups={}, order=[];
   var srcRows=kind?cc.rows.filter(function(x){ return (x.case_id?'person':'company')===kind; }):cc.rows;
+  // ver.20261218.21: 担当✓が付いた書類はここから消す（人材は docCheck、所属機関は coDocCheck の staff::）
+  srcRows=srcRows.filter(function(x){ try{ return !_khUpRowChecked(x); }catch(e){ return true; } });
   srcRows.forEach(function(x){
     var k=x.case_id?('c:'+x.case_id):('co:'+(x.company_id||x.company_name||''));
     if(!groups[k]){
@@ -72455,14 +72466,14 @@ function renderReviewAiOkTab(el, kind){
   var docN=srcRows.length;
   var bd=document.getElementById(kind?'_upAiOkBadge':'reviewAiOkBadge'); if(bd){ bd.textContent=docN; bd.style.display=docN?'inline':'none'; }
   var pill=function(on,lb,js){ return '<span onclick="'+js+'" style="cursor:pointer;padding:3px 10px;border-radius:99px;font-size:11.5px;font-weight:700;'+(on?'background:#7c3aed;color:#fff;border:1px solid #7c3aed;':'background:#fff;color:#475569;border:1px solid #e2e8f0;')+'">'+lb+'</span>'; };
-  var h='<div style="font-size:11.5px;color:#64748b;margin-bottom:8px;">書類エージェント（AI）が中身を見て<b style="color:#6d28d9;">確認OK</b>にした書類です（見るだけ）。'+(kind==='company'?'':'人材の書類チェックには 🤖✓ が自動で付いています。')+'担当✓はいつもどおり見て付けてください。</div>';
+  var h='<div style="font-size:11.5px;color:#64748b;margin-bottom:8px;">書類エージェント（AI）が中身を見て<b style="color:#6d28d9;">確認OK</b>にした書類です（見るだけ）。'+(kind==='company'?'':'人材の書類チェックには 🤖✓ が自動で付いています。')+'担当✓はいつもどおり見て付けてください。<b>担当✓を付けると、ここから消えます。</b></div>';
   h+='<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">'
     +'<span style="font-size:11px;color:#64748b;font-weight:700;">期間</span>'
     +pill(d===0,'今日',"window._aiOkDays=0;_aiOkRedraw('"+kind+"')")+pill(d===1,'昨日',"window._aiOkDays=1;_aiOkRedraw('"+kind+"')")+pill(d===7,'7日',"window._aiOkDays=7;_aiOkRedraw('"+kind+"')")
     +'<span style="font-size:11px;color:#64748b;font-weight:700;margin-left:10px;">担当</span>'
     +pill(who==='me','自分 '+mineN,"window._aiOkWho='me';window._aiOkWhoSet=1;_aiOkRedraw('"+kind+"')")+pill(who==='all','全員 '+all.length,"window._aiOkWho='all';window._aiOkWhoSet=1;_aiOkRedraw('"+kind+"')")
     +'<span style="margin-left:auto;font-size:11px;color:#94a3b8;">'+docN+'件</span></div>';
-  if(!list.length) h+='<div style="text-align:center;padding:36px;color:#94a3b8;font-size:13px;">この期間にAIが確認OKにした書類はありません</div>';
+  if(!list.length) h+='<div style="text-align:center;padding:36px;color:#94a3b8;font-size:13px;">この期間に、担当✓がまだの書類はありません</div>';
   list.forEach(function(g, gi){
     var t=String(g.rows[0].confirmed_at||''); var hm=t?new Date(Date.parse(t)+9*3600000).toISOString().slice(5,16).replace('-','/').replace('T',' '):'';
     var scope=g.caseId?'person':'co', sid=g.caseId||g.coId;
@@ -87433,6 +87444,7 @@ function persistDocCheck(cb) {
   //   (2026/07/15 case_1780645516245: persons側だけ保存され doc_check の skip:: 3件が消失)。
   //   既存の persistDocCheck() / persistDocCheck(caseId) 呼び出しを壊さないよう、関数以外の引数は無視する。
   if(typeof cb !== 'function') cb = null;
+  try{ _aiOkRefreshIfOpen(); }catch(e){}   // ver.20261218.21
   var _dcDone = false;
   var _dcFinish = function(ok, info){ if(_dcDone) return; _dcDone = true; if(cb){ try{ cb(ok, info); }catch(e){window.__ofErr&&__ofErr(e)} } };
   try { localStorage.setItem('ofusa_docCheck', JSON.stringify(docCheck)); } catch(e){window.__ofErr&&__ofErr(e)}
@@ -130379,6 +130391,7 @@ function _coDcDel(coId, key){
   try{ if(!window._coAsBusy && String(key).indexOf('skip::')===0 && typeof _coAsOptOut==='function') _coAsOptOut(coId, String(key).slice(6)); }catch(e){window.__ofErr&&__ofErr(e)}   // ver.20261102.06: 自動の「不要」を手で外したら、以後その書類は自動で不要にしない
 }
 function persistCoDocCheck(){
+  try{ _aiOkRefreshIfOpen(); }catch(e){}   // ver.20261218.21
   // ver.20260916.05: DBからの全件読み込みが終わる前に保存すると、不完全なメモリを正として
   //   差分計算してしまう。読み込み完了までは保存しない。
   if(DB_READY && !window._coDocLoadedFromDB){
