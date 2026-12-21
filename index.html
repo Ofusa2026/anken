@@ -7518,7 +7518,7 @@ try{
   window.addEventListener('unhandledrejection', function(ev){ __ofErr(ev && ev.reason, 'promise'); });
 }catch(_){}
 // ===== /エラー記録 =====
-var OFUSA_VERSION = 'ver.20261221.07';
+var OFUSA_VERSION = 'ver.20261221.10';
 var TOKUREI_CARD_DAYS = 21;   // ver.20261029.08: 期限の「⚖️ 特例期限」のカードと一覧に出す日数はここだけ（14日 → 21日）。起動直後にカードを描くので上に置く
 
 // ver.20260909.01: 「許可された在留期間」の選択肢（1ヶ月刻み・1ヶ月〜5年）＋その他。O-Link新規案件依頼の「現在の在留期間」と値の形式を統一し、intake流し込み値（例：1年6ヶ月）がそのまま一致・表示されるようにする
@@ -11044,6 +11044,9 @@ function _bnavSlotPick(){
   document.body.appendChild(ov);
 }
 var WHATS_NEW = [
+  { version:'ver.20261221.10', date:'2026-12-21', notify:true, part:true, items:['👤 <b>UP書類の確認を、カンボジアの方1人ずつに自動で振り分け</b>るようにしました（同じ書類を2人で見ないため）。同じ人材・会社の書類は同じ人に、それ以外は持っている件数が少ない人に回します。今日お休み（全休）・退勤した人には回しません。画面は［自分の分］から開き、ほかの人の分はうすく表示されて確認できません。管理の人は［👥 メンバー設定］で対象の人を選べ、カードごとに振り分けを変えられます。'] },
+  { version:'ver.20261221.09', date:'2026-12-21', notify:true, part:true, items:['🎯 <b>UP書類のAIの判定に「答え合わせ」</b>を付けました（カンボジアの方ご依頼＞UP書類）。書類ごとに<b>［👍 合ってる］［🙅 問題なし（AIがまちがい）］［❌ 不足あり（差し戻し）］</b>を押せます。不足ありは「期限切れ」「ページが足りない」などを選んで書き、そのまま担当への引継ぎ文に入ります。答えは書類エージェント（AI）が次の判定のときに読んで勉強します。上に<b>AIの正解率（7日）</b>も出ます。'] },
+  { version:'ver.20261221.08', date:'2026-12-21', notify:true, part:true, items:['🇰🇭 <b>UP書類の確認の流れを変えました</b>：届いた書類は、まず🤖 AIが確認 → <b>カンボジアの方が全部（AIがOKにしたものも）目で確認</b> → 問題なしは完了、<b>問題ありだけ担当へ引継ぎ</b>。担当の「未確認のUP書類」には、カンボジアの方が引き継いだものだけが出ます（確認中の分は［確認中の分も見る］で見られます）。12/21以降に届いた書類からです。'] },
   { version:'ver.20261221.07', date:'2026-12-21', notify:true, part:false, items:['💬 案件一覧など、<b>催促の画面以外の「💬 KMT送信」でも、依頼中の足りない書類の名前が全部載る</b>ようにしました（前は依頼から7日たった書類だけで、挨拶だけになることがありました）。','📣 書類の催促を<b>まとめて送るときの文面に、取得日を入れた（届いた）書類は載らない</b>ようにしました。役所に郵送請求中の課税・納税証明も載りません。'] },
   { version:'ver.20261221.06', date:'2026-12-21', notify:true, part:false, items:['💬 催促の画面（申請人）の行にある<b>「💬 KMT送信」で、書類名が載らず挨拶だけになることがあった</b>のを直しました（依頼から7日たっていない人）。<b>「👀 確認して送る」と同じ文面</b>（足りない書類の全部とアップロードURL）になります。フォーム・サインの一覧では、それぞれの文面が出ます。','📅 「💬 KMT送信」で送ると、<b>前回の催促が今日になり、「送った記録」にも残る</b>ようにしました。'] },
   { version:'ver.20261221.05', date:'2026-12-21', notify:true, part:false, items:['📏 催促の画面のいちばん上に、<b>その一覧の催促ルール</b>（例：書類回収＝前回送ってから4日たったら催促）を出しました。','⏳ 各行の経過の下に、<b>「あと〇日で催促（〇/〇）」</b>を出しました。自動で送る人は「🤖 今日 自動で送る」と出ます。'] },
@@ -69827,8 +69830,185 @@ function _khUpGroupsOf(rows){
   rows.forEach(function(r){ var k=_upGroupKey(r); if(!m[k]){ m[k]={key:k, kind:_upKindOf(r), caseId:r.case_id||'', coId:r.company_id||'', rows:[]}; order.push(k); } m[k].rows.push(r); });
   return order.map(function(k){ var g=m[k]; g.ids=g.rows.map(function(r){ return r.id; }).filter(function(x){ return x!=null; }); g.oldest=g.rows.map(function(r){ return String(r.created_at||''); }).sort()[0]||''; return g; });
 }
+// ver.20261221.08: UP書類は「AIが確認 → カンボジアの方が全部確認 → 問題ありだけ担当へ」（12/21以降に届いた書類から）
+var KH_FLOW_START='2026-12-21T00:00:00+09:00';
+var KH_AI_WAIT_MIN=180;   // AIがまだ見ていなくても、3時間たったらカンボジアの方に出す
+function _khFlowRow(r){ return !!r && Date.parse(r.created_at||0)>=Date.parse(KH_FLOW_START); }
+function _khAiDone(r){ return !!(r && (r.ai_checked_at || /^(ok|ng|unsure)$/.test(String(r.ai_result||'')))); }
+function _khHumanDone(r){ return !!((r.confirmed_at && !_khIsAiBy(r.confirmed_by)) || (r.handoff_at && !_khIsAiBy(r.handoff_by))); }
+function _upKhWaiting(r){ return _khFlowRow(r) && !r.kh_checked_at && !_khHumanDone(r); }   // カンボジアの方の確認待ち（担当の「未確認」には出さない）
+function _khAiOkLoad(force){   // AIが確認済みにした書類（未確認の一覧に入らない）も、カンボジアの方の確認に出す
+  if(window._khAiOkLoading || typeof DB_READY==='undefined' || !DB_READY) return;
+  if(!force && window._khAiOkAt && Date.now()-window._khAiOkAt<60000) return;
+  window._khAiOkLoading=true;
+  _sb.from('upload_notifications').select('*').gte('created_at',KH_FLOW_START).is('kh_checked_at',null).eq('confirmed_by','書類エージェント(AI)').order('created_at',{ascending:false}).limit(2000).then(function(r){
+    window._khAiOkLoading=false; window._khAiOkAt=Date.now();
+    if(r && !r.error) window._khAiOkRows=r.data||[];
+    try{ if(_khIsNew() && (window._docsTab||'')==='upload_check' && _khVisible()) _khRender(); }catch(e){}
+  }, function(){ window._khAiOkLoading=false; });
+}
+function _khUpSrcRows(){
+  var seen={}, out=[];
+  ((window._uploadNotifyList||(typeof _uploadNotifyList!=='undefined'?_uploadNotifyList:[])||[]).concat(window._khAiOkRows||[])).forEach(function(r){ if(!r || seen[r.id]) return; seen[r.id]=1; out.push(r); });
+  return out;
+}
+function _khAiWaitRows(){ var now=Date.now(); return _khUpSrcRows().filter(function(r){ return _upKindOf(r) && _upKhWaiting(r) && !_khAiDone(r) && now-Date.parse(r.created_at||0)<=KH_AI_WAIT_MIN*60000; }); }
+// ver.20261221.09: AIの判定の答え合わせ（upload_ai_feedback）。yes=AIが正しい／ai_wrong=AIの指摘はまちがい（問題なし）／missed=AIが見落とした不足あり
+var KH_FB_MISS=[['期限切れ','Expired'],['ページが足りない','Missing pages'],['別の書類','Wrong document'],['写真が読めない','Not readable'],['署名・押印がない','No signature / seal'],['年度・日付がちがう','Wrong year / date'],['本人のものではない','Not this person'],['その他','Other']];
+function _khFbAiOf(r){ if(!r) return ''; if(r.ai_result==='ok') return 'ok'; if(r.ai_result==='ng' || (r.handoff_at && _khIsAiBy(r.handoff_by))) return 'ng'; if(r.ai_result==='unsure') return 'unsure'; return ''; }
+function _khFbRow(id){ return _khUpSrcRows().filter(function(r){ return String(r.id)===String(id); })[0]||null; }
+function _khFbLoad(){
+  if(window._khFbLoading || typeof DB_READY==='undefined' || !DB_READY) return;
+  var ids=[]; _khUpPendingGroups().forEach(function(g){ g.rows.forEach(function(r){ if(_khFlowRow(r) && _khFbAiOf(r)) ids.push(r.id); }); });
+  var key=ids.join(','); if(!ids.length || (key===window._khFbKey && Date.now()-(window._khFbAt||0)<60000)) return;
+  window._khFbLoading=true;
+  _sb.from('upload_ai_feedback').select('upload_id,kh_verdict,kh_missing,kh_auto').in('upload_id', ids.slice(0,300)).then(function(r){
+    window._khFbLoading=false; window._khFbKey=key; window._khFbAt=Date.now();
+    var m=window._khFb=window._khFb||{}; ((r&&r.data)||[]).forEach(function(x){ m[x.upload_id]={v:x.kh_verdict, note:x.kh_missing||'', auto:x.kh_auto}; });
+    try{ if(_khIsNew() && (window._docsTab||'')==='upload_check' && _khVisible()) _khRender(); }catch(e){}
+  }, function(){ window._khFbLoading=false; });
+}
+function _khFbStatsLoad(){
+  if(window._khFbStLoading || typeof DB_READY==='undefined' || !DB_READY) return;
+  if(window._khFbStAt && Date.now()-window._khFbStAt<300000) return;
+  window._khFbStLoading=true;
+  _sb.from('upload_ai_feedback').select('kh_verdict').gte('kh_at', new Date(Date.now()-7*86400000).toISOString()).limit(5000).then(function(r){
+    window._khFbStLoading=false; window._khFbStAt=Date.now();
+    var st={yes:0,ai_wrong:0,missed:0}; ((r&&r.data)||[]).forEach(function(x){ if(st[x.kh_verdict]!=null) st[x.kh_verdict]++; }); window._khFbStats=st;
+  }, function(){ window._khFbStLoading=false; });
+}
+function _khFbStatsHtml(){
+  var st=window._khFbStats; if(!st) return ''; var n=st.yes+st.ai_wrong+st.missed; if(!n) return '';
+  return '<div style="font-size:11px;color:#334155;margin:0 0 8px;">🎯 AIの正解率（7日）：<b style="color:'+(st.yes/n>=0.9?'#15803d':'#b45309')+';">'+Math.round(st.yes*100/n)+'%</b>（'+n+'件中 '+st.yes+'件）　<span style="color:#b91c1c;">見落とし '+st.missed+'</span>・<span style="color:#2563eb;">まちがい '+st.ai_wrong+'</span>　<span style="color:#94a3b8;">AI accuracy (7 days)</span></div>';
+}
+async function _khFbSaveRow(r, v, note, auto){
+  if(!r) return false;
+  var rec={upload_id:r.id, case_id:r.case_id||null, company_id:r.company_id||null, doc_label:r.doc_label||r.file_names||null, ai_result:r.ai_result||(_khFbAiOf(r)==='ng'?'ng':null), ai_note:(r.ai_note||r.handoff_note||null), kh_verdict:v, kh_missing:note||null, kh_auto:!!auto, kh_by:_khMe(), kh_at:new Date().toISOString()};
+  var q=await _sb.from('upload_ai_feedback').upsert(rec, {onConflict:'upload_id', ignoreDuplicates:!!auto});
+  if(q && q.error){ if(!auto) showToast('⚠️ 保存できませんでした: '+q.error.message); return false; }
+  if(!auto){ (window._khFb=window._khFb||{})[r.id]={v:v, note:note||'', auto:false}; window._khFbStAt=0; }
+  return true;
+}
+async function _khFbPick(id, v){
+  var r=_khFbRow(id); if(!r) return;
+  if(v==='missed'){ window._khFbEdit={id:String(id), v:v, picks:[], note:'', err:false}; _khRefresh(); setTimeout(function(){ var e=document.getElementById('khFbNote_'+id); if(e) e.focus(); },50); return; }
+  window._khFbEdit={};
+  if(await _khFbSaveRow(r, v, '', false)) showToast(v==='yes'?'👍 AIは正しい、と記録しました / Saved':'🙅 AIがまちがい、と記録しました / Saved');
+  _khRefresh();
+}
+function _khFbChip(id, lb){ var ed=window._khFbEdit||{}; if(ed.id!==String(id)) return; var e=document.getElementById('khFbNote_'+id); if(e) ed.note=e.value; var i=ed.picks.indexOf(lb); if(i>=0) ed.picks.splice(i,1); else ed.picks.push(lb); ed.err=false; _khRefresh(); }
+async function _khFbSave(id){
+  var ed=window._khFbEdit||{}; if(ed.id!==String(id)) return;
+  var e=document.getElementById('khFbNote_'+id); if(e) ed.note=e.value;
+  var note=[ed.picks.join('・'), String(ed.note||'').trim()].filter(Boolean).join('：');
+  if(!note){ ed.err=true; _khRefresh(); return; }
+  if(await _khFbSaveRow(_khFbRow(id), ed.v, note, false)){ window._khFbEdit={}; showToast('❌ 不足ありで記録しました。「→ 日本に引継ぎ」を押してください / Saved. Please hand off'); }
+  _khRefresh();
+}
+// 差し戻し（日本に引継ぎ）が要るか：不足ありと答えた・AIの指摘どおりと答えた
+function _khFbNeedsHo(g){ var fb=window._khFb||{}; return g.rows.some(function(r){ var f=fb[r.id]; return f && !f.auto && (f.v==='missed' || (f.v==='yes' && _khFbAiOf(r)==='ng')); }); }
+function _khFbHoNote(g){
+  var fb=window._khFb||{}, out=[];
+  g.rows.forEach(function(r){ var f=fb[r.id]; if(!f || f.auto) return; var l=r.doc_label||r.file_names||'書類';
+    if(f.v==='missed' && f.note) out.push(l+'：'+f.note);
+    else if(f.v==='yes' && _khFbAiOf(r)==='ng') out.push(l+'：'+String(r.ai_note||r.handoff_note||'AIの指摘どおり').replace(/^[^：]{1,8}：/,'')); });
+  return out.join('／');
+}
+// 確認OK・引継ぎのとき、答えを入れていない書類は自動で記録（AIの判定と最後の判断から）
+async function _khFbAuto(g, mode, hoNote){
+  try{
+    var fb=window._khFb||{};
+    for(var i=0;i<g.rows.length;i++){
+      var r=g.rows[i], a=_khFbAiOf(r); if(!_khFlowRow(r) || !a || (fb[r.id] && !fb[r.id].auto)) continue;
+      var v, note='';
+      if(mode==='ok'){ v=(a==='ok')?'yes':'ai_wrong'; if(a==='unsure') note='（判断できず → 問題なし）'; }
+      else { v=(a==='ng')?'yes':'missed'; if(v==='missed') note=hoNote||''; }
+      await _khFbSaveRow(r, v, note, true);
+    }
+    window._khFbStAt=0;
+  }catch(e){ console.warn('[khFb auto]', e); }
+}
+function _khFbHtml(g){
+  var rows=g.rows.filter(function(r){ return _khFlowRow(r) && _khFbAiOf(r); }); if(!rows.length) return '';
+  var fb=window._khFb||{}, ed=window._khFbEdit||{};
+  var h='<div style="margin-top:6px;border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;">';
+  h+='<div style="background:#f1f5f9;padding:5px 9px;font-size:11px;font-weight:800;color:#334155;">🤖 AIの判定は合っていますか？ / Is the AI right?　<span style="font-weight:600;color:#64748b;">答えはAIの勉強に使います / AI learns from your answer</span></div>';
+  rows.forEach(function(r){
+    var a=_khFbAiOf(r), f=fb[r.id], id=String(r.id), ex=(f && !f.auto)?f:null;
+    var col=a==='ok'?'#6d28d9':(a==='ng'?'#c2410c':'#b45309'), bg=a==='ok'?'#faf5ff':(a==='ng'?'#fff7ed':'#fffbeb');
+    var aiLbl=a==='ok'?'✔ AI：OK':(a==='ng'?'✕ AI：問題あり':'？ AI：判断できず');
+    var note=String((a==='ng'?(r.ai_note||r.handoff_note):r.ai_note)||'').trim();
+    h+='<div style="padding:6px 9px;border-top:1px solid #eef2f7;background:'+bg+';font-size:11.5px;line-height:1.55;">';
+    h+='<div><b style="color:#0f172a;">📄 '+_khEsc(r.doc_label||r.file_names||'書類')+'</b>　<span style="color:'+col+';font-weight:800;">'+aiLbl+'</span>'+(note?'<span style="color:#475569;">：'+_khEsc(note.slice(0,180))+'</span>':'')+'</div>';
+    var opts = a==='ok' ? [['yes','👍 合ってる Yes','#16a34a'],['missed','❌ 不足あり（差し戻し）Missing','#dc2626']]
+             : a==='ng' ? [['yes','👍 AIのとおり Yes','#16a34a'],['ai_wrong','🙅 問題なし（AIがまちがい）No problem','#2563eb'],['missed','➕ ほかにも不足 More missing','#dc2626']]
+             : [['ai_wrong','✅ 問題なし No problem','#16a34a'],['missed','❌ 不足あり（差し戻し）Missing','#dc2626']];
+    h+='<div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:4px;">';
+    opts.forEach(function(o){ var on=ex&&ex.v===o[0]; h+='<button onclick="_khFbPick(\''+_khEsc(id)+'\',\''+o[0]+'\')" style="font-size:11px;font-weight:800;padding:3px 9px;border-radius:7px;cursor:pointer;border:1.5px solid '+o[2]+';background:'+(on?o[2]:'#fff')+';color:'+(on?'#fff':o[2])+';">'+(on?'● ':'')+o[1]+'</button>'; });
+    h+='</div>';
+    if(ed.id===id){
+      h+='<div style="margin-top:5px;padding:7px;background:#fff;border:1.5px dashed #fca5a5;border-radius:7px;"><div style="font-weight:800;color:#b91c1c;">何が不足・ちがう？（選ぶ・書く）/ What is missing?</div><div style="display:flex;flex-wrap:wrap;gap:4px;margin:5px 0;">';
+      KH_FB_MISS.forEach(function(m){ var on=ed.picks.indexOf(m[0])>=0; h+='<span data-v="'+_khEsc(m[0])+'" onclick="_khFbChip(\''+_khEsc(id)+'\',this.dataset.v)" style="cursor:pointer;font-size:11px;font-weight:800;padding:2px 8px;border-radius:99px;border:1px solid #fca5a5;background:'+(on?'#dc2626':'#fff')+';color:'+(on?'#fff':'#b91c1c')+';">'+_khEsc(m[0])+' <span style="font-weight:600;opacity:.8;">'+m[1]+'</span></span>'; });
+      h+='</div><input id="khFbNote_'+_khEsc(id)+'" value="'+_khEsc(ed.note||'')+'" placeholder="くわしく（例：2ページ目がない）/ Details" style="width:100%;box-sizing:border-box;font-size:12px;padding:5px 8px;border:1px solid #cbd5e1;border-radius:6px;">'
+        +(ed.err?'<div style="color:#dc2626;font-size:11px;font-weight:800;margin-top:3px;">選ぶか、書いてください / Please choose or write</div>':'')
+        +'<div style="display:flex;gap:6px;margin-top:6px;"><button onclick="_khFbSave(\''+_khEsc(id)+'\')" class="kh-sbtn" style="background:#dc2626;color:#fff;border-color:#dc2626;">保存 Save</button><button onclick="window._khFbEdit={};_khRefresh();" class="kh-sbtn">やめる Cancel</button></div></div>';
+    } else if(ex && ex.note) h+='<div style="margin-top:3px;color:#b91c1c;font-weight:700;">→ '+_khEsc(ex.note)+'</div>';
+    h+='</div>';
+  });
+  if(_khFbNeedsHo(g)) h+='<div style="padding:6px 9px;background:#fee2e2;color:#b91c1c;font-size:11.5px;font-weight:800;border-top:1px solid #fecaca;">⚠ 不足があります →「→ 日本に引継ぎ」を押してください / Please press “Hand off to Japan”</div>';
+  return h+'</div>';
+}
+// ver.20261221.10: UP書類の確認を、カンボジアの方1人ずつに振り分ける（同じ書類を2人で見ない）。振り分けはDB（kh_up_assign）が1か所でまとめて決める
+function _khUpAssigneeOf(g){ var r=(g&&g.rows||[]).filter(function(x){ return x.kh_assignee; })[0]; return r?r.kh_assignee:''; }
+function _khUpAssignRun(force){
+  if(window._khAsgLoading || typeof DB_READY==='undefined' || !DB_READY) return;
+  if(!force && window._khAsgAt && Date.now()-window._khAsgAt<60000) return;
+  var gs=_khUpPendingGroups().filter(function(g){ return g.rows.some(function(r){ return !r.kh_assignee && r.id!=null; }); });
+  window._khAsgAt=Date.now(); if(!gs.length) return;
+  var arg=gs.slice(0,200).map(function(g){ return {k:String(g.key), case_id:g.caseId||'', company_id:(g.kind==='company'?g.coId:'')||'', ids:g.rows.filter(function(r){ return !r.kh_assignee && r.id!=null; }).map(function(r){ return r.id; })}; });
+  window._khAsgLoading=true;
+  _sb.rpc('kh_up_assign', {p_groups:arg}).then(function(res){
+    window._khAsgLoading=false;
+    var m=(res&&!res.error&&res.data)||{}; var now=new Date().toISOString();
+    if(m._none) window._khAsgNone=m._none; else window._khAsgNone='';
+    gs.forEach(function(g){ var who=m[String(g.key)]; if(!who) return; g.rows.forEach(function(r){ if(!r.kh_assignee){ r.kh_assignee=who; r.kh_assigned_at=now; } }); });
+    try{ if(_khIsNew() && (window._docsTab||'')==='upload_check' && _khVisible()) _khRender(); }catch(e){}
+  }, function(){ window._khAsgLoading=false; });
+}
+async function _khUpReassign(key, who){
+  var g=_khUpPendingGroups().filter(function(x){ return String(x.key)===String(key); })[0]; if(!g) return;
+  if(!_khCanAdmin()){ showToast('振り分けを変えられるのは管理の人だけです'); return; }
+  var now=new Date().toISOString(), ids=g.rows.map(function(r){ return r.id; }).filter(function(x){ return x!=null; });
+  var r=await _sb.from('upload_notifications').update({kh_assignee:who||null, kh_assigned_at:who?now:null}).in('id', ids);
+  if(r && r.error){ showToast('⚠️ 変えられませんでした: '+r.error.message); return; }
+  g.rows.forEach(function(x){ x.kh_assignee=who||null; x.kh_assigned_at=who?now:null; });
+  showToast(who?('👤 '+who+' さんの分にしました'):'振り分けを外しました（次に自動で振り分けます）'); _khRefresh();
+}
+async function _khUpMembersOpen(){
+  var cur=null; try{ var r=await _sb.from('settings').select('value').eq('key','khUpMembers').maybeSingle(); if(r&&r.data&&r.data.value) cur=JSON.parse(r.data.value); }catch(e){}
+  var all=(typeof _cambodiaStaff==='function')?_cambodiaStaff():[]; if(!Array.isArray(cur)||!cur.length) cur=all.slice();
+  var m=document.createElement('div'); m.id='_khUpMemM'; m.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:10050;display:flex;align-items:center;justify-content:center;padding:16px;';
+  m.onclick=function(e){ if(e.target===m) m.remove(); };
+  m.innerHTML='<div style="background:#fff;border-radius:14px;max-width:420px;width:100%;padding:16px;"><div style="font-weight:800;font-size:15px;margin-bottom:4px;">👥 UP書類の確認メンバー</div><div style="font-size:11.5px;color:#64748b;margin-bottom:10px;line-height:1.6;">ここに入れた人に、届いた書類を1人ずつ振り分けます。今日お休み（全休）の人と、退勤した人には振り分けません。</div>'
+    +all.map(function(n){ return '<label style="display:flex;align-items:center;gap:8px;padding:6px 4px;border-bottom:1px solid #f1f5f9;font-size:13px;"><input type="checkbox" class="_khUpMemC" value="'+_khEsc(n)+'"'+(cur.some(function(x){ return _khSame(x,n); })?' checked':'')+'> '+_khEsc(n)+'</label>'; }).join('')
+    +'<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;"><button onclick="document.getElementById(\'_khUpMemM\').remove()" class="kh-sbtn">やめる</button><button onclick="_khUpMembersSave()" class="kh-sbtn" style="background:#1e3a5f;color:#fff;border-color:#1e3a5f;">保存</button></div></div>';
+  document.body.appendChild(m);
+}
+function _khUpMembersSave(){
+  var list=Array.prototype.slice.call(document.querySelectorAll('._khUpMemC')).filter(function(c){ return c.checked; }).map(function(c){ return c.value; });
+  if(!list.length){ showToast('1人以上えらんでください'); return; }
+  _sb.from('settings').upsert({key:'khUpMembers', value:JSON.stringify(list)},{onConflict:'key'}).then(function(r){
+    if(r&&r.error){ showToast('⚠️ 保存できませんでした: '+r.error.message); return; }
+    var e=document.getElementById('_khUpMemM'); if(e) e.remove(); showToast('✅ 保存しました（'+list.length+'人）'); _khRefresh();
+  });
+}
 function _khUpPendingGroups(){
-  var rows=(window._uploadNotifyList||(typeof _uploadNotifyList!=='undefined'?_uploadNotifyList:[])||[]).filter(function(r){ return _upKindOf(r) && !r.confirmed_at && !r.handoff_at; });
+  var now=Date.now();
+  var rows=_khUpSrcRows().filter(function(r){
+    if(!_upKindOf(r)) return false;
+    if(_khFlowRow(r)) return _upKhWaiting(r) && (_khAiDone(r) || now-Date.parse(r.created_at||0)>KH_AI_WAIT_MIN*60000);
+    return !r.confirmed_at && !r.handoff_at;
+  });
   rows=rows.filter(function(r){ return !_khUpRowChecked(r); });
   return _khUpGroupsOf(rows);
 }
@@ -69879,7 +70059,7 @@ function _khUpDoneLoad(force){
   if(typeof DB_READY==='undefined' || !DB_READY) return;
   window._khUpDoneLoading=true;
   var since=new Date(Date.parse(_khTodayJp()+'T00:00:00Z')-9*3600000).toISOString();
-  _sb.from('upload_notifications').select('id,case_id,company_id,company_name,source,doc_label,file_names,created_at,confirmed_at,confirmed_by,handoff_at,handoff_by,handoff_note,handoff_done_at,ai_result,ai_note').or('confirmed_at.gte.'+since+',handoff_at.gte.'+since).order('id',{ascending:false}).limit(1000).then(function(r){
+  _sb.from('upload_notifications').select('id,case_id,company_id,company_name,source,doc_label,file_names,created_at,confirmed_at,confirmed_by,handoff_at,handoff_by,handoff_note,handoff_done_at,ai_result,ai_note,ai_checked_at,kh_checked_at,kh_checked_by,kh_result').or('confirmed_at.gte.'+since+',handoff_at.gte.'+since).order('id',{ascending:false}).limit(1000).then(function(r){
     window._khUpDoneLoading=false;
     window._khUpDone=((r&&r.data)||[]).filter(function(x){ return _upKindOf(x) && (String(x.confirmed_at||'')>=since || String(x.handoff_at||'')>=since || Date.parse(x.confirmed_at||0)>=Date.parse(since) || Date.parse(x.handoff_at||0)>=Date.parse(since)); });
     window._khUpDoneDay=_khTodayJp(); window._khUpDoneAt=Date.now();
@@ -69897,6 +70077,7 @@ function _khUpAi(g){   // AIの指摘（⚠・✕）
     var lbl=d.doc_label||'(書類)';
     var ent=(g.kind==='company')?(((window._patrolByCompany||{})[g.coId]||{})[lbl]):(((window._patrolByCase||{})[g.caseId]||{})[lbl]);
     if(ent && (ent.verdict==='ng'||ent.verdict==='warn') && ent.review_status!=='dismissed' && ent.review_status!=='approved') out.push({label:lbl, v:ent.verdict, reason:String(ent.reason||'')});
+    else if(_khFlowRow(d) && (d.ai_result==='ng' || (d.handoff_at && _khIsAiBy(d.handoff_by))) && !(((window._khFb||{})[d.id]||{}).v==='ai_wrong')) out.push({label:lbl, v:'ng', reason:String(d.ai_note||d.handoff_note||'')});   // ver.20261221.08
   });
   return out;
 }
@@ -69923,7 +70104,7 @@ function _khUpScope(label){
 function _khRenderUp(el){
   if(typeof window._patrolByCase==='undefined' && typeof _patrolLoadCache==='function' && !window._khPatrolLoading){ window._khPatrolLoading=true; _patrolLoadCache(function(){ window._khPatrolLoading=false; if(_khIsNew() && (window._docsTab||'')==='upload_check') _khRender(); }); }
   try{ if(typeof _augmentUploadList==='function') _augmentUploadList(); }catch(e){window.__ofErr&&__ofErr(e)}
-  _khUpExpire(); _khUpDoneLoad(false);
+  _khUpExpire(); _khUpDoneLoad(false); _khAiOkLoad(false); _khFbLoad(); _khFbStatsLoad(); _khUpAssignRun(false);
   if(typeof _wcLoad==='function' && (!window._khWcAt || Date.now()-window._khWcAt>30000)){   // 着手の丸を読み直す（30秒に1回まで）
     window._khWcAt=Date.now();
     _wcLoad().then(function(){ if(_khIsNew() && (window._docsTab||'')==='upload_check' && _khVisible()) _khRender(); });
@@ -69935,6 +70116,14 @@ function _khRenderUp(el){
   var stf=window._khUpStaff||'';
   var staffCount={}; ofKind.forEach(function(g){ var s=(g.rows[0]&&g.rows[0]._staff)||_upRowStaff(g.rows[0])||'—'; g.staff=s; staffCount[s]=(staffCount[s]||0)+1; });
   var shown=stf?ofKind.filter(function(g){ return g.staff===stf; }):ofKind;
+  // ver.20261221.10: 振り分け（カンボジアの方は「自分の分」から）
+  var _me0=_khMe(), _isKh=_khIsKhUser(_me0);
+  if(window._khUpWho==null) window._khUpWho=_isKh?'me':'all';
+  var _who=window._khUpWho, _asgCnt={}, _mineN=0, _unN=0;
+  ofKind.forEach(function(g){ var a=_khUpAssigneeOf(g); g.assignee=a; if(!a){ _unN++; return; } _asgCnt[a]=(_asgCnt[a]||0)+1; if(_khSame(a,_me0)) _mineN++; });
+  if(_who==='me') shown=shown.filter(function(g){ return _khSame(g.assignee,_me0); });
+  else if(_who==='none') shown=shown.filter(function(g){ return !g.assignee; });
+  else if(_who!=='all') shown=shown.filter(function(g){ return _khSame(g.assignee,_who); });
   shown.sort(function(a,b){ return a.oldest<b.oldest?-1:(a.oldest>b.oldest?1:0); });   // 古い順
   var me=_wcMe(), isAdm=(_khCanAdmin() || (typeof _wcIsAdmin==='function' && _wcIsAdmin()));
   var claims=_khUpClaims();
@@ -69954,17 +70143,30 @@ function _khRenderUp(el){
   if(sk.length>1){ h+='<div style="display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin-bottom:8px;"><span style="font-size:11px;color:#64748b;font-weight:800;">担当で絞る</span>';
     sk.forEach(function(s){ h+='<span data-v="'+_khEsc(s)+'" onclick="window._khUpStaff=(window._khUpStaff===this.dataset.v)?\'\':this.dataset.v;_khRefresh();" class="kh-pick'+(stf===s?' on':'')+'">'+_khEsc(s)+'<b>'+staffCount[s]+'</b></span>'; });
     h+='</div>'; }
+  h+='<div style="font-size:11px;color:#166534;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:6px 10px;margin:0 0 8px;line-height:1.6;">🔁 流れ / Flow：🤖 AIが確認 → 🇰🇭 ここで全部確認 → 問題なし＝「✓ 確認OK」で完了／問題あり＝「→ 日本に引継ぎ」で担当へ<br><span style="color:#64748b;">AI checks first → you check everything → OK = done / Problem = hand off to Japan</span></div>';
+  h+=_khFbStatsHtml();
+  var _aw=_khAiWaitRows().filter(function(r){ return _upKindOf(r)===kind; });
+  if(_aw.length) h+='<div style="font-size:11px;font-weight:800;color:#6d28d9;margin:0 0 8px;">🤖 AIが確認中 '+_aw.length+'件（AIのあとにここに出ます）/ AI is checking</div>';
+  (function(){
+    var pk=function(v, lb, n){ var on=(_who===v); return '<span data-v="'+_khEsc(v)+'" onclick="window._khUpWho=this.dataset.v;_khRefresh();" class="kh-pick'+(on?' on':'')+'">'+lb+'<b>'+n+'</b></span>'; };
+    h+='<div style="display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin-bottom:8px;"><span style="font-size:11px;color:#0f2040;font-weight:800;">👤 振り分け Assigned</span>'
+      +pk('me','自分の分 Mine',_mineN)+pk('all','全員 All',ofKind.length)
+      +Object.keys(_asgCnt).sort().filter(function(n){ return !_khSame(n,_me0); }).map(function(n){ return pk(n, _khEsc((typeof _surname==='function')?_surname(n):n), _asgCnt[n]); }).join('')
+      +(_unN?pk('none','未振り分け',_unN):'')
+      +(_khCanAdmin()?'<span onclick="_khUpMembersOpen()" style="cursor:pointer;margin-left:auto;font-size:11px;font-weight:800;color:#1e3a5f;border:1px solid #cbd5e1;border-radius:7px;padding:2px 8px;background:#fff;">👥 メンバー設定</span>':'')+'</div>';
+    if(window._khAsgNone) h+='<div style="font-size:11px;color:#b45309;font-weight:800;margin-bottom:6px;">⚠ '+_khEsc(window._khAsgNone)+'（振り分けできません）</div>';
+  })();
   if(!shown.length) h+='<div style="text-align:center;padding:36px;color:#94a3b8;font-size:13px;">✅ 確認待ちのUP書類はありません / Nothing to check</div>';
   shown.forEach(function(g){ h+=_khUpCardHtml(g, claims, me, isAdm); });
   // 今日の確認済み・引継ぎ済み
-  var done=_khUpGroupsOf((window._khUpDone||[]).filter(function(r){ return _upKindOf(r)===kind; }));
+  var done=_khUpGroupsOf((window._khUpDone||[]).filter(function(r){ return _upKindOf(r)===kind && !_upKhWaiting(r); }));
   if(done.length){
     h+='<div style="margin-top:16px;font-size:12px;font-weight:800;color:#64748b;">✔ 確認済み・引継ぎ済み（今日）</div>';
     done.forEach(function(g){
       var hoR=g.rows.filter(function(r){ return r.handoff_at; }), okR=g.rows.filter(function(r){ return r.confirmed_at && !r.handoff_at; });
       var tm=function(x){ return _khHm(x); };
-      var aiHo=hoR.length && _khIsAiBy(hoR[0].handoff_by), aiOk=!hoR.length && okR[0] && _khIsAiBy(okR[0].confirmed_by);
-      var lbl=hoR.length?(aiHo?('🤖 AIが引継ぎ '+tm(hoR[0].handoff_at)):('⚠ 引継ぎ済み　'+(hoR[0].handoff_by||'')+' '+tm(hoR[0].handoff_at)+(hoR[0].handoff_note?('（'+hoR[0].handoff_note+'）'):''))):(aiOk?('🤖 AIが確認済み '+tm(okR[0].confirmed_at)):('✔ 確認済み　'+(okR[0]&&okR[0].confirmed_by||'')+' '+(okR[0]?tm(okR[0].confirmed_at):'')));
+      var aiHo=hoR.length && _khIsAiBy(hoR[0].handoff_by), aiOk=!hoR.length && okR[0] && _khIsAiBy(okR[0].confirmed_by) && !okR[0].kh_checked_by;
+      var lbl=hoR.length?(aiHo?('🤖 AIが引継ぎ '+tm(hoR[0].handoff_at)):('⚠ 引継ぎ済み　'+(hoR[0].handoff_by||'')+' '+tm(hoR[0].handoff_at)+(hoR[0].handoff_note?('（'+hoR[0].handoff_note+'）'):''))):(aiOk?('🤖 AIが確認済み '+tm(okR[0].confirmed_at)):('✔ 確認済み　'+(okR[0]&&(okR[0].kh_checked_by||okR[0].confirmed_by)||'')+' '+(okR[0]?tm(okR[0].confirmed_at):'')));
       var aiLines=aiHo?_khAiNoteLines(hoR,'handoff'):(aiOk?_khAiNoteLines(okR):[]);
       h+='<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 10px;margin-top:5px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc;'+((aiHo||aiOk)?'':'opacity:.85;')+'font-size:12px;">'
         +'<span style="font-weight:700;color:#475569;">'+_khEsc(_khUpNameOf(g))+'</span><span style="color:#94a3b8;font-size:11px;">'+g.rows.length+'件</span>'
@@ -69978,7 +70180,7 @@ function _khUpCardHtml(g, claims, me, isAdm){
   var first=g.rows[0]||{};
   var c=(cData||[]).find(function(x){ return x.id===g.caseId; }) || (window._upCaseInfo||{})[g.caseId] || null;
   var cl=claims.filter(function(x){ return String(x.case_id)===String(g.key); })[0]||null;
-  var other=cl && !_khSame(cl.user_name, me);
+  var other=(cl && !_khSame(cl.user_name, me)) || (_khUpAssigneeOf(g) && !_khSame(_khUpAssigneeOf(g), me));   // ver.20261221.10: ほかの人の分もうすく
   var ai=_khUpAi(g), pv=_khUpPvKey(g);
   var files=g.rows.reduce(function(s,r){ return s+(r.file_count||1); },0);
   var gk=_khEsc(String(g.key));
@@ -69990,7 +70192,16 @@ function _khUpCardHtml(g, claims, me, isAdm){
   var coNm=(first._coName||(c&&c.company)||''), orgNm=(first._orgName||(c&&c.org)||'');
   if(g.kind==='person' && (coNm||orgNm)) h+='<div style="font-size:11px;color:#6b7280;">🏢 '+_khEsc(coNm)+(orgNm?(' ／ '+_khEsc(orgNm)):'')+'</div>';
   h+='<div style="font-size:10.5px;color:#7c3aed;font-weight:700;margin-top:2px;">担当 Staff：'+_khEsc(g.staff||'—')+'</div>';
+  (function(){   // ver.20261221.10: カンボジアの振り分け
+    var a=_khUpAssigneeOf(g), mine=a&&_khSame(a,me);
+    h+='<div style="margin-top:3px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11px;font-weight:800;color:'+(mine?'#15803d':(a?'#b45309':'#64748b'))+';">'+_khCircle(a,{size:20})+(a?(mine?'自分の分 / Yours':_khEsc(a)+' さんの分 / Assigned to '+_khEsc(a)):'振り分け待ち / Not assigned yet');
+    if(isAdm){ var ms=(typeof _cambodiaStaff==='function')?_cambodiaStaff():[]; h+='<select onchange="_khUpReassign(\''+gk+'\',this.value)" style="font-size:10.5px;padding:1px 4px;border:1px solid #cbd5e1;border-radius:5px;"><option value="">'+(a?'振り分けを変える':'人を選ぶ')+'</option>'+ms.map(function(n){ return '<option value="'+_khEsc(n)+'">'+_khEsc(n)+'</option>'; }).join('')+'</select>'; }
+    h+='</div>';
+  })();
   var aiUn=g.rows.filter(function(r){ return r.ai_result==='unsure'; }), aiWk=g.rows.some(function(r){ return r.ai_result==='working'; });   // ver.20261213.02
+  var aiNg=g.rows.filter(function(r){ return _khFlowRow(r) && (r.ai_result==='ng' || (r.handoff_at && _khIsAiBy(r.handoff_by))); }), aiOkR=g.rows.filter(function(r){ return _khFlowRow(r) && r.ai_result==='ok'; }), aiNo=g.rows.filter(function(r){ return _khFlowRow(r) && !_khAiDone(r); });   // ver.20261221.08
+  h+=_khFbHtml(g);   // ver.20261221.09: AIの判定の答え合わせ（カンボジアの方が入れる → AIが次の判定で読む）
+  if(aiNo.length) h+='<div style="margin-top:4px;font-size:11px;font-weight:800;color:#64748b;">🤖 AIがまだ見ていない書類 '+aiNo.length+'件 / Not checked by AI</div>';
   if(aiUn.length) h+='<div style="margin-top:5px;padding:6px 9px;border:1.5px solid #c4b5fd;background:#f5f3ff;border-radius:7px;font-size:11.5px;color:#4c1d95;line-height:1.6;"><b>🤖 書類エージェント：判断できませんでした / AI could not decide</b>'+_khAiNoteLines(aiUn).map(function(x){ return '<br>・'+_khEsc(x); }).join('')+'</div>';
   else if(aiWk) h+='<div style="margin-top:4px;font-size:11px;font-weight:800;color:#6d28d9;">🤖 AIが確認中… / AI is checking</div>';
   h+='<div style="font-size:11px;color:#9ca3af;margin-top:3px;">'+((typeof _upAgeBadge==='function')?_upAgeBadge(g.rows):'')+files+'ファイル　'+_khEsc(String(first.created_at||'').replace('T',' ').slice(0,16))+'</div>';
@@ -70436,6 +70647,8 @@ async function _khAiMailRun(){
 }
 function _khUpFind(key){ return _khUpPendingGroups().filter(function(g){ return String(g.key)===String(key); })[0]||null; }
 function _khUpBlocked(key){
+  try{ var _g=_khUpPendingGroups().filter(function(x){ return String(x.key)===String(key); })[0], _a=_g?_khUpAssigneeOf(_g):'';   // ver.20261221.10
+    if(_a && !_khSame(_a, _khMe()) && !_khCanAdmin()){ showToast(_a+' さんの分です（ほかの人の分は確認しないでください）/ This is assigned to '+_a); return true; } }catch(e){}
   var cl=_khUpClaimOf(key);
   if(cl && !_khSame(cl.user_name, _wcMe())){ showToast(cl.user_name+' さんが対応中です。先に丸を自分に代えてください'); return true; }
   return false;
@@ -70448,10 +70661,11 @@ function _khHoTargets(r){
   if(u && u.team==='グループスタッフ') return [s].concat(KH_KANRIBU);
   return [s];
 }
-function _khUpHoOpen(key){ if(_khUpBlocked(key)) return; window._khUpState={ho:key, reason:'', note:'', err:false}; _khRefresh(); setTimeout(function(){ var e=document.getElementById('khHoNote_'+key); if(e) e.scrollIntoView({block:'center', behavior:'smooth'}); }, 50); }
+function _khUpHoOpen(key){ if(_khUpBlocked(key)) return; window._khUpState={ho:key, reason:'', note:'', err:false}; try{ var _fg=_khUpFind(key); var _fn=_fg?_khFbHoNote(_fg):''; if(_fn) window._khUpState.note=_fn; }catch(e){} _khRefresh(); setTimeout(function(){ var e=document.getElementById('khHoNote_'+key); if(e) e.scrollIntoView({block:'center', behavior:'smooth'}); }, 50); }
 async function _khUpOk(key, force){
   if(_khUpBlocked(key)) return;
   var g=_khUpFind(key); if(!g){ showToast('すでに確認済みです'); _khRefresh(); return; }
+  if(_khFbNeedsHo(g)){ showToast('⚠ 不足ありにしています。「→ 日本に引継ぎ」で担当へ送ってください / Please hand off'); _khUpHoOpen(key); return; }   // ver.20261221.09
   if(g.kind!=='company' && g.rows.some(function(d){ return KENSHIN_DOC_RE.test(String(d.doc_label||'')+' '+String(d.file_names||'')+' '+String(_khUpDocName(d)||'')); })){   // ver.20261210.17
     await new Promise(function(res){ _kenshinNgLoad(res); });
     var _kr=_kenshinNgOf(g.caseId); if(_kr && !(await _kenshinConfirm(_kr))) return;
@@ -70462,6 +70676,8 @@ async function _khUpOk(key, force){
   var r=await _sb.from('upload_notifications').update({confirmed_at:now, confirmed_by:me}).in('id', g.ids).is('confirmed_at', null).select('id');
   if(r && r.error){ showToast('⚠️ 確認済みにできませんでした: '+r.error.message); return; }
   var n=((r&&r.data)||[]).length;
+  var khIds=g.rows.filter(_khFlowRow).map(function(x){ return x.id; });   // ver.20261221.08: AIが確認済みにした書類も、カンボジアの方が見たことを記録
+  if(khIds.length){ var rk=await _sb.from('upload_notifications').update({kh_checked_at:now, kh_checked_by:me, kh_result:'ok'}).in('id', khIds).is('kh_checked_at', null).select('id'); if(rk && !rk.error) n+=((rk.data)||[]).length; }
   if(!n){
     var q=await _sb.from('upload_notifications').select('confirmed_by').in('id', g.ids).not('confirmed_at','is',null).limit(1);
     var who=(q&&q.data&&q.data[0]&&q.data[0].confirmed_by)||'ほかの人';
@@ -70472,11 +70688,13 @@ async function _khUpOk(key, force){
       if(g.kind==='company'){ coDocCheck[g.coId]=coDocCheck[g.coId]||{}; g.rows.forEach(function(d){ var dn=_khUpDocName(d); if(dn){ coDocCheck[g.coId]['staff::'+dn]=true; if(!coDocCheck[g.coId]['date::'+dn]) coDocCheck[g.coId]['date::'+dn]=now.slice(0,10); } }); if(typeof persistCoDocCheck==='function') persistCoDocCheck(); }
       else { docCheck[g.caseId]=docCheck[g.caseId]||{}; g.rows.forEach(function(d){ var dn=_khUpDocName(d); if(dn){ docCheck[g.caseId]['staff::'+dn]=true; if(!docCheck[g.caseId]['date::'+dn]) docCheck[g.caseId]['date::'+dn]=now.slice(0,10); } }); try{ _gokakuSenmonAutoSkip(g.caseId, true); }catch(e){window.__ofErr&&__ofErr(e)} if(typeof persistDocCheck==='function') persistDocCheck(); }
     }catch(e){ console.warn('[kh ok docCheck]', e); }
+    _khFbAuto(g, 'ok');   // ver.20261221.09: 答えを入れていない書類は自動で記録
     showToast('✓ 確認OKにしました / Confirmed');
   }
   var ids=g.ids.map(String);
   _uploadNotifyList=(_uploadNotifyList||[]).filter(function(x){ return ids.indexOf(String(x.id))<0; });
-  window._khUpDone=(window._khUpDone||[]).concat(g.rows.map(function(x){ return Object.assign({}, x, {confirmed_at:now, confirmed_by:me}); }));
+  window._khAiOkRows=(window._khAiOkRows||[]).filter(function(x){ return ids.indexOf(String(x.id))<0; });
+  window._khUpDone=(window._khUpDone||[]).concat(g.rows.map(function(x){ return Object.assign({}, x, {confirmed_at:x.confirmed_at||now, confirmed_by:x.confirmed_at?x.confirmed_by:me, kh_checked_at:now, kh_checked_by:me, kh_result:'ok'}); }));
   window._khUpState={};
   _khUpReleaseClaim(key);
   try{ updateUploadNotifyBadge(); }catch(e){window.__ofErr&&__ofErr(e)} try{ loadCoFormBadges(); }catch(e){window.__ofErr&&__ofErr(e)}
@@ -70489,8 +70707,13 @@ async function _khUpHoSubmit(key){
   if(!note){ st.err=true; _khRefresh(); return; }
   var g=_khUpFind(key); if(!g){ showToast('すでに確認済みです'); window._khUpState={}; _khRefresh(); return; }
   var me=_khMe(), now=new Date().toISOString();
-  var r=await _sb.from('upload_notifications').update({handoff_at:now, handoff_by:me, handoff_note:note}).in('id', g.ids).is('confirmed_at', null).is('handoff_at', null).select('id');
+  // ver.20261221.08: AIが確認済み・AIが引継ぎにした書類も、カンボジアの方の判断で担当へ（担当の「未確認」に出す）
+  var hoUp={handoff_at:now, handoff_by:me, handoff_note:note, handoff_done_at:null, confirmed_at:null, confirmed_by:null, kh_checked_at:now, kh_checked_by:me, kh_result:'ng'};
+  var hoIds=g.rows.filter(function(x){ return (!x.confirmed_at || _khIsAiBy(x.confirmed_by)) && (!x.handoff_at || _khIsAiBy(x.handoff_by)); }).map(function(x){ return x.id; });
+  var r=hoIds.length?await _sb.from('upload_notifications').update(hoUp).in('id', hoIds).select('id'):{data:[]};
   if(r && r.error){ showToast('⚠️ 引継ぎできませんでした: '+r.error.message); return; }
+  _khFbAuto(g, 'ho', note);   // ver.20261221.09
+  try{ var _hs=hoIds.map(String); (_uploadNotifyList||[]).forEach(function(x){ if(_hs.indexOf(String(x.id))>=0) Object.assign(x, hoUp); }); (window._khAiOkRows||[]).forEach(function(x){ if(_hs.indexOf(String(x.id))>=0){ Object.assign(x, hoUp); if(!(_uploadNotifyList||[]).some(function(y){ return String(y.id)===String(x.id); })) _uploadNotifyList.push(x); } }); window._khAiOkRows=(window._khAiOkRows||[]).filter(function(x){ return _hs.indexOf(String(x.id))<0; }); }catch(e){window.__ofErr&&__ofErr(e)}
   var to=_khHoTargets(g.rows[0]);
   (_uploadNotifyList||[]).forEach(function(x){ if(g.ids.map(String).indexOf(String(x.id))>=0){ x.handoff_at=now; x.handoff_by=me; x.handoff_note=note; } });
   window._khUpDone=(window._khUpDone||[]).concat(g.rows.map(function(x){ return Object.assign({}, x, {handoff_at:now, handoff_by:me, handoff_note:note}); }));
@@ -70615,9 +70838,10 @@ function _khDueList(){
   var L=(window._uploadNotifyList||(typeof _uploadNotifyList!=='undefined'?_uploadNotifyList:[])||[]).filter(function(r){ return _upKindOf(r) && !r.confirmed_at; });
   var pick=[];
   if(_khIsKhUser(me)){
-    pick=L.filter(function(r){ var d=_upJstDay(r.created_at); return !r.handoff_at && d && d<today && !_khUpRowChecked(r); });
+    pick=[]; _khUpPendingGroups().forEach(function(g){ var _a=_khUpAssigneeOf(g); if(_a && !_khSame(_a, me)) return; g.rows.forEach(function(r){ var d=_upJstDay(r.created_at); if(d && d<today) pick.push(r); }); });   // ver.20261221.08: AIが確認済みの分も
   } else {
     pick=L.filter(function(r){
+      if(_upKhWaiting(r)) return false;   // ver.20261221.08: カンボジアの方の確認待ち
       if(r.handoff_at) return !r.handoff_done_at && _khHoTargets(r).some(function(n){ return _khSame(n, me); });
       var d=_upJstDay(r.created_at); if(!d || d>=today) return false;
       if(!_khSame(_upRowStaff(r), me)) return false;
@@ -72439,7 +72663,7 @@ function renderReviewAiOkTab(el, kind){
     window._aiOkLoading=window._aiOkLoading||{};
     if(!window._aiOkLoading[key]){
       window._aiOkLoading[key]=true;
-      var q=_sb.from('upload_notifications').select('id,case_id,company_id,company_name,doc_label,file_names,drive_url,ai_note,confirmed_at,source').eq('confirmed_by','書類エージェント(AI)').eq('ai_result','ok').gte('confirmed_at',_aiOkSince(d));
+      var q=_sb.from('upload_notifications').select('id,case_id,company_id,company_name,doc_label,file_names,drive_url,ai_note,confirmed_at,source').eq('confirmed_by','書類エージェント(AI)').eq('ai_result','ok').gte('confirmed_at',_aiOkSince(d)).lt('created_at',KH_FLOW_START);
       var u=_aiOkUntil(d); if(u) q=q.lt('confirmed_at',u);
       q.order('confirmed_at',{ascending:false}).limit(2000).then(function(r){
         window._aiOkLoading[key]=false;
@@ -177769,6 +177993,7 @@ function updateUploadNotifyBadge(rows) {
     // ver.20260805.10: 書類の件数ではなく「案件数」を出す（モーダル側も1案件1行のため揃える）
     var _seenP = {}, nb = 0, _seenC = {}, nc = 0;
     (_uploadNotifyList || []).forEach(function(r){
+      if(typeof _upKhWaiting==='function' && _upKhWaiting(r)) return;   // ver.20261221.08: カンボジアの方の確認待ちは数えない
       var kind = _upKindOf(r);
       if(kind === 'person'){
         var kp = _upGroupKey(r);
@@ -179411,7 +179636,8 @@ function showUploadNotifyModal(kind) {
 
   // ver.20260730.23: 人材（zinzai_dataup）のみ表示
   // ver.20260730.30: source=nullの過去データも含める
-  var showList = _uploadNotifyList.filter(function(r){ return _upKindOf(r) === kind; });
+  var _khW = _uploadNotifyList.filter(function(r){ return _upKindOf(r) === kind && _upKhWaiting(r); });   // ver.20261221.08: カンボジアの方の確認待ち
+  var showList = _uploadNotifyList.filter(function(r){ return _upKindOf(r) === kind && (window._upShowKhWait || !_upKhWaiting(r)); });
 
   function _rowHtml(row, grp) {
     var c = (typeof cData !== 'undefined' && cData.find(function(x){ return x.id === row.case_id; }));
@@ -179609,6 +179835,7 @@ function showUploadNotifyModal(kind) {
        + _tb(!_aiTab, '#2563eb', "_uploadModalTabSet('todo')", '📤 未確認 '+showList.length, 'まだ確認していない書類')
        + _tb(_aiTab, '#7c3aed', "_uploadModalTabSet('aiok')", '🤖 AIが確認済み <span id="_upAiOkBadge" style="display:none;background:'+(_aiTab?'#fff':'#7c3aed')+';color:'+(_aiTab?'#6d28d9':'#fff')+';border-radius:99px;padding:0 6px;font-size:10px;">0</span>', '書類エージェント（AI）が確認OKにした書類（見るだけ）')
        + '</div>';
+    if (!_aiTab && _khW.length) h += '<div style="padding:7px 16px;background:#f0fdf4;border-bottom:1px solid #dcfce7;font-size:11.5px;color:#166534;display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex-shrink:0;">🇰🇭 <b>カンボジアの方が確認中 '+_khW.length+'件</b><span style="color:#64748b;">問題があったものだけ、ここに来ます</span><button onclick="window._upShowKhWait=!window._upShowKhWait;showUploadNotifyModal(window._uploadModalKind||\'person\')" style="margin-left:auto;font-size:11px;font-weight:700;padding:3px 10px;border-radius:7px;border:1px solid #86efac;background:#fff;color:#166534;cursor:pointer;">'+(window._upShowKhWait?'確認中の分を隠す':'確認中の分も見る')+'</button></div>';
     if (_aiTab) {
       h += '<div id="_upAiOkBody" style="flex:1;overflow-y:auto;padding:10px 16px;"></div>';
       inner.innerHTML = h;
