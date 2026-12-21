@@ -7518,7 +7518,7 @@ try{
   window.addEventListener('unhandledrejection', function(ev){ __ofErr(ev && ev.reason, 'promise'); });
 }catch(_){}
 // ===== /エラー記録 =====
-var OFUSA_VERSION = 'ver.20261221.19';
+var OFUSA_VERSION = 'ver.20261221.20';
 // ver.20261221.19: AI（Anthropic）の鍵をブラウザに置かない（セキュリティ診断 中-30）。
 //   ブラウザから api.anthropic.com/v1/messages を呼ぶ所は、ここで中継（Edge Function anken-ai-proxy）に送り替える。
 //   鍵はサーバーにだけあり、ログインした職員のトークンで呼ぶ。本文・返事の形は今までと同じなので、各機能はそのまま動く。
@@ -7540,6 +7540,25 @@ var OFUSA_VERSION = 'ver.20261221.19';
     return tok().then(function(t){ if(t) h.set('Authorization','Bearer '+t); opt.headers=h; return _of.call(window,PROXY,opt); });
   };
 })();
+// ver.20261221.20: マイページ・O-Link のパスワード（settings の *_pass_*）は、職員の画面から settings を直接読んで出さない（セキュリティ診断 中-30）。
+//   読む・書く・消すは DB の関数（view_pass_reveal／view_pass_list／view_pass_set／view_pass_delete）を通し、だれがいつ見たかを残す。
+var _PASS_KEY_RE=/^(org_view_pass_(?!byorg_)|company_view_pass_|applicant_view_pass_|olink_co_pass_)/;
+function _passGet(key){ return Promise.resolve(_sb.rpc('view_pass_reveal',{p_keys:[key]})).then(function(r){ return { error:r.error||null, data:(r.data||[]).map(function(x){ return {value:x.value}; }) }; }); }
+function _passList(prefix){ return Promise.resolve(_sb.rpc('view_pass_list',{p_prefix:prefix})).then(function(r){ return { error:r.error||null, data:r.data||[] }; }); }
+function _settingsUpsert(rows){
+  rows=[].concat(rows||[]);
+  var p=rows.filter(function(r){ return _PASS_KEY_RE.test(r.key); }), n=rows.filter(function(r){ return !_PASS_KEY_RE.test(r.key); });
+  var a=n.length?Promise.resolve(_sb.from('settings').upsert(n,{onConflict:'key'})):Promise.resolve({error:null});
+  return a.then(function(r){ if(r&&r.error) return r; if(!p.length) return {error:null};
+    return Promise.resolve(_sb.rpc('view_pass_set',{p_rows:p})).then(function(r2){ return {error:r2.error||null}; }); });
+}
+function _settingsDelete(keys){
+  keys=[].concat(keys||[]);
+  var p=keys.filter(function(k){ return _PASS_KEY_RE.test(k); }), n=keys.filter(function(k){ return !_PASS_KEY_RE.test(k); });
+  var a=n.length?Promise.resolve(_sb.from('settings').delete().in('key',n)):Promise.resolve({error:null});
+  return a.then(function(r){ if(r&&r.error) return r; if(!p.length) return {error:null};
+    return Promise.resolve(_sb.rpc('view_pass_delete',{p_keys:p})).then(function(r2){ return {error:r2.error||null}; }); });
+}
 // ver.20261221.19: 職員が案シスから O-Link（share／company／applicant）を開くときは URL に #olstaff を付ける。
 //   O-Link 側は今まで「同じサイトの案シスのログイン情報」で職員かを見ていたが、案シスを別のサイトに移すと読めなくなるため（利用希望の画面・既読の記録を職員では出さない）。
 //   コピーして送るURLには付かない（開くときだけ）。
@@ -11076,6 +11095,7 @@ function _bnavSlotPick(){
   document.body.appendChild(ov);
 }
 var WHATS_NEW = [
+  { version:'ver.20261221.20', date:'2026-12-21', notify:false, part:false, items:['🔒 マイページ・O-Link のパスワードは、URLの画面を開いたときだけサーバーから読むようにしました（だれがいつ見たかを残します）。見え方・使い方は今までどおりです（セキュリティ診断 中-30）。'] },
   { version:'ver.20261221.19', date:'2026-12-21', notify:false, part:false, items:['🔧 案シスを別のサイトに移す準備：案シスから O-Link を開いたときに「職員が開いた」と分かる印を付けるようにしました。Saysay から 1-17号の O-Link 公開の知らせを、別のサイトからでも受け取れるようにしました。','🔒 管理者設定のユーザー一覧・個人設定から「パスワード」の欄をなくしました。使っていなかった古いパスワード（0000 など）を表とブラウザに置かないようにするためです。ログインは今までどおりメールアドレスとパスワードです（セキュリティ診断 中-31）。','🔒 AI と LINE の鍵を、各自のブラウザに置かないようにしました。AI の読み取り・LINE の送信は今までどおり使えます（サーバーを通して送ります。セキュリティ診断 中-30）。'] },
   { version:'ver.20261221.18', date:'2026-12-21', notify:true, part:false, items:['✍️ ［申請人電子署名］で最初にチェックが付く書類を直しました。<b>重要事項説明書</b>は、建設の<b>2号</b>と<b>1号の更新</b>では付きません。<b>1-16号</b>は、<b>更新</b>では受入経験「なし」でも付きません（「1-16号も作る」がオンなら付きます）。AIが作るサイン書類も同じです。'] },
   { version:'ver.20261221.17', date:'2026-12-21', notify:false, part:false, items:['🔒 会社マイページ・申請人マイページ・会社用O-LinkのURLの鍵を、推測しにくい作り方（ブラウザの暗号用の乱数・16文字）にしました。今までのURLはそのまま使えます（セキュリティ診断 低-20）'] },
@@ -55594,7 +55614,7 @@ async function loadProgressCustomizeOrgs(){
       orgIdToToken[r.value] = token;
     });
     // ver.20260714: 各機関のマイページ閲覧パスワード（org_view_pass_<token>）を取得し一覧に表示
-    var passRes = await _sb.from('settings').select('key,value').like('key', 'org_view_pass_%');
+    var passRes = await _passList('org_view_pass_');
     var passByToken = {};
     (passRes.data||[]).forEach(function(r){
       var tk = (r.key||'').replace('org_view_pass_','');
@@ -89782,7 +89802,7 @@ async function sbFetchOrgMypagePasswords(){
   try{
     if(!(DB_READY && typeof _sb!=='undefined' && _sb)) return map;
     var tokRes = await _sb.from('settings').select('key,value').like('key', 'org_view_token_%');
-    var passRes = await _sb.from('settings').select('key,value').like('key', 'org_view_pass_%');
+    var passRes = await _passList('org_view_pass_');
     var passByToken = {};
     (passRes.data||[]).forEach(function(r){
       var tk = (r.key||'').replace('org_view_pass_','');
@@ -92974,7 +92994,7 @@ function issueOrgViewUrl(orgId, orgName) {
       _buildOrgUrlModal(modal, url, orgId, orgName, token, _passKey, existingPass);
       document.body.appendChild(modal);
     };
-    _sb.from('settings').select('value').eq('key', _passKey).then(function(r2){
+    _passGet(_passKey).then(function(r2){
       var existing = (!r2.error && r2.data && r2.data.length) ? r2.data[0].value : '';
       _doShowModal(existing);
     }).catch(function(){ _doShowModal(''); });
@@ -92994,7 +93014,7 @@ function _buildOrgUrlModal(modal, url, orgId, orgName, token, passKey, existingP
   h2 += '<div style="display:flex;gap:8px;align-items:center;">';
   h2 += '<input id="orgPassInput" type="text" value="' + esc(existingPass) + '" placeholder="英数字6文字以上（未設定なら認証なし）" oninput="_sbToggleGuideBtn()" style="flex:1;padding:8px 10px;border:1.5px solid #e2e8f0;border-radius:8px;font-size:13px;outline:none;font-family:inherit;">';
   window._orgPassOrig = existingPass || '';   // ver.20261216.03: 新しく決めるパスワードは6文字以上（今の短いものはそのまま使える。高-2）
-  h2 += '<button onclick="(function(){var pw=document.getElementById(\'orgPassInput\').value.trim();var btn=this;if(pw&&pw!==window._orgPassOrig&&!/^[A-Za-z0-9]{6,64}$/.test(pw)){showToast(\'⚠️ パスワードは英数字6文字以上で入力してください\');return;}if(pw){_sb.from(\'settings\').upsert({key:\''+passKey+'\',value:pw},{onConflict:\'key\'}).then(function(){showToast(\'✅ パスワードを保存しました\');btn.textContent=\'✓保存済\';btn.style.background=\'#16a34a\';setTimeout(function(){btn.textContent=\'保存\';btn.style.background=\'#2563eb\';},2000);_sbToggleGuideBtn();});}else{_sb.from(\'settings\').delete().eq(\'key\',\''+passKey+'\').then(function(){showToast(\'✅ パスワードを削除しました\');_sbToggleGuideBtn();});}})()" style="padding:8px 14px;background:#2563eb;color:white;border:none;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;">保存</button>';
+  h2 += '<button onclick="(function(){var pw=document.getElementById(\'orgPassInput\').value.trim();var btn=this;if(pw&&pw!==window._orgPassOrig&&!/^[A-Za-z0-9]{6,64}$/.test(pw)){showToast(\'⚠️ パスワードは英数字6文字以上で入力してください\');return;}if(pw){_settingsUpsert({key:\''+passKey+'\',value:pw}).then(function(){showToast(\'✅ パスワードを保存しました\');btn.textContent=\'✓保存済\';btn.style.background=\'#16a34a\';setTimeout(function(){btn.textContent=\'保存\';btn.style.background=\'#2563eb\';},2000);_sbToggleGuideBtn();});}else{_settingsDelete([\''+passKey+'\']).then(function(){showToast(\'✅ パスワードを削除しました\');_sbToggleGuideBtn();});}})()" style="padding:8px 14px;background:#2563eb;color:white;border:none;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;">保存</button>';
   h2 += '</div>';
   h2 += '<div style="font-size:10px;color:#94a3b8;margin-top:4px;">設定するとURLを開いた際にパスワード入力が必要になります</div>';
   h2 += '</div>';
@@ -93254,16 +93274,16 @@ function issueOlinkCoUrl(coId){
     var token=(r.data&&r.data.length)?r.data[0].key.replace('olink_co_token_',''):'';
     var done=function(tok,pass){ _olcoShowModal(co,tok,pass); };
     if(token){
-      _sb.from('settings').select('value').eq('key','olink_co_pass_'+token).then(function(r2){
+      _passGet('olink_co_pass_'+token).then(function(r2){
         var pass=(!r2.error&&r2.data&&r2.data.length)?r2.data[0].value:'';
         if(pass) return done(token,pass);
         pass=_olcoGenPass();
-        _sb.from('settings').upsert({key:'olink_co_pass_'+token,value:pass},{onConflict:'key'}).then(function(r3){ if(r3.error){ showToast('⚠️ パスワードの保存に失敗しました'); return; } done(token,pass); });
+        _settingsUpsert({key:'olink_co_pass_'+token,value:pass}).then(function(r3){ if(r3.error){ showToast('⚠️ パスワードの保存に失敗しました'); return; } done(token,pass); });
       });
       return;
     }
     token=_olcoGenToken(coId); var pass=_olcoGenPass();
-    _sb.from('settings').upsert([{key:'olink_co_token_'+token,value:coId},{key:'olink_co_pass_'+token,value:pass}],{onConflict:'key'}).then(function(r4){
+    _settingsUpsert([{key:'olink_co_token_'+token,value:coId},{key:'olink_co_pass_'+token,value:pass}]).then(function(r4){
       if(r4.error){ showToast('⚠️ URLの発行に失敗しました：'+r4.error.message); return; }
       done(token,pass);
     });
@@ -93322,10 +93342,10 @@ function reissueOlinkCoUrl(){
       if(nk){ rows.push({key:nk,value:row.value}); oldKeys.push(row.key); }
     });
     // 新しい token とデータを先に書く → 書けたら古いキーを消す（途中で失敗しても、データは消えない）
-    _sb.from('settings').upsert(rows,{onConflict:'key'}).then(function(r2){
+    _settingsUpsert(rows).then(function(r2){
       if(r2.error){ showToast('⚠️ 再発行に失敗しました：'+r2.error.message); return; }
       var del=['olink_co_token_'+oldTok,'olink_co_pass_'+oldTok].concat(oldKeys);
-      _sb.from('settings').delete().in('key',del).then(function(r3){
+      _settingsDelete(del).then(function(r3){
         if(r3.error) showToast('⚠️ 新しいURLは発行しましたが、古いURLの削除に失敗しました：'+r3.error.message);
         var m=document.getElementById('olcoModal'); if(m) m.remove();
         _olcoShowModal(c.co,newTok,pass);
@@ -93365,7 +93385,7 @@ function issueCompanyViewUrl(coId, coNameEnc){
       _buildCompanyUrlModal(modal, url, coId, coName, token, passKey, existingPass, uploadUrl);
       document.body.appendChild(modal);
     };
-    _sb.from('settings').select('value').eq('key', passKey).then(function(r2){
+    _passGet(passKey).then(function(r2){
       var existing = (!r2.error && r2.data && r2.data.length) ? r2.data[0].value : '';
       _show(existing);
     }).catch(function(){ _show(''); });
@@ -93384,7 +93404,7 @@ function reissueCompanyViewUrl(coId, coName){
       }});
     }
     var after=function(){ issueCompanyViewUrl(coId, encodeURIComponent(coName||'')); };
-    if(dels.length){ _sb.from('settings').delete().in('key', dels).then(after).catch(after); }
+    if(dels.length){ _settingsDelete(dels).then(after).catch(after); }
     else after();
   }).catch(function(){ issueCompanyViewUrl(coId, encodeURIComponent(coName||'')); });
 }
@@ -93393,7 +93413,7 @@ function _saveCompanyViewPass(){
   var el=document.getElementById('companyPassInput'); if(!el) return;
   var pw=(el.value||'').trim();
   if(!/^\d{6,12}$/.test(pw)){ showToast('⚠️ PINは6〜12桁の数字で入力してください'); return; }   // ver.20261216.03: 新しく決めるPINは6桁以上（高-2）
-  _sb.from('settings').upsert({key:ctx.passKey, value:pw},{onConflict:'key'}).then(function(){
+  _settingsUpsert({key:ctx.passKey, value:pw}).then(function(){
     ctx.pass=pw; showToast('✅ PINを保存しました（' + pw + '）');
     var lbl=document.getElementById('companyPinCurrent'); if(lbl) lbl.textContent='現在のPIN：' + pw;
   });
@@ -93401,7 +93421,7 @@ function _saveCompanyViewPass(){
 function _resetCompanyViewPass(){
   var ctx=window._coShareCtx||{}; if(!ctx.passKey) return;
   if(!confirm('PINをリセットします。\n企業が次回アクセス時に新しいPINを設定します。よろしいですか？')) return;
-  _sb.from('settings').delete().eq('key', ctx.passKey).then(function(){
+  _settingsDelete([ctx.passKey]).then(function(){
     ctx.pass=''; showToast('✅ PINをリセットしました（未設定）');
     var lbl=document.getElementById('companyPinCurrent'); if(lbl) lbl.textContent='現在のPIN：未設定（企業が初回設定）';
     var inp=document.getElementById('companyPassInput'); if(inp) inp.value='';
@@ -93793,7 +93813,7 @@ function issueApplicantViewUrl(caseId){
       _buildApplicantUrlModal(modal, url, caseId, apName, token, passKey, existingPass, uploadUrl);
       document.body.appendChild(modal);
     };
-    _sb.from('settings').select('value').eq('key', passKey).then(function(r2){
+    _passGet(passKey).then(function(r2){
       var existing = (!r2.error && r2.data && r2.data.length) ? r2.data[0].value : '';
       _show(existing);
     }).catch(function(){ _show(''); });
@@ -93812,7 +93832,7 @@ function reissueApplicantViewUrl(caseId){
       }});
     }
     var after=function(){ issueApplicantViewUrl(caseId); };
-    if(dels.length){ _sb.from('settings').delete().in('key', dels).then(after).catch(after); }
+    if(dels.length){ _settingsDelete(dels).then(after).catch(after); }
     else after();
   }).catch(function(){ issueApplicantViewUrl(caseId); });
 }
@@ -93821,7 +93841,7 @@ function _saveApplicantViewPass(){
   var el=document.getElementById('applicantPassInput'); if(!el) return;
   var pw=(el.value||'').trim();
   if(!/^\d{6,12}$/.test(pw)){ showToast('⚠️ PINは6〜12桁の数字で入力してください'); return; }   // ver.20261216.03: 新しく決めるPINは6桁以上（高-2）
-  _sb.from('settings').upsert({key:ctx.passKey, value:pw},{onConflict:'key'}).then(function(){
+  _settingsUpsert({key:ctx.passKey, value:pw}).then(function(){
     ctx.pass=pw; showToast('✅ PINを保存しました（' + pw + '）');
     var lbl=document.getElementById('applicantPinCurrent'); if(lbl) lbl.textContent='現在のPIN：' + pw;
   });
@@ -93829,7 +93849,7 @@ function _saveApplicantViewPass(){
 function _resetApplicantViewPass(){
   var ctx=window._apShareCtx||{}; if(!ctx.passKey) return;
   if(!confirm('PINをリセットします。\n本人が次回アクセス時に新しいPINを設定します。よろしいですか？')) return;
-  _sb.from('settings').delete().eq('key', ctx.passKey).then(function(){
+  _settingsDelete([ctx.passKey]).then(function(){
     ctx.pass=''; showToast('✅ PINをリセットしました（未設定）');
     var lbl=document.getElementById('applicantPinCurrent'); if(lbl) lbl.textContent='現在のPIN：未設定（本人が初回設定）';
     var inp=document.getElementById('applicantPassInput'); if(inp) inp.value='';
@@ -138673,7 +138693,7 @@ function _v3GetCompanyMypage(coId, cb){
       token=_genCompanyToken(coId);
       _sb.from('settings').upsert({key:'company_view_token_'+token, value:coId},{onConflict:'key'}).then(function(){});
     }
-    _sb.from('settings').select('value').eq('key','company_view_pass_'+token).then(function(r2){
+    _passGet('company_view_pass_'+token).then(function(r2){
       var pass=(!r2.error && r2.data && r2.data.length) ? r2.data[0].value : '';
       cb({ url:'https://ofusa2026.github.io/org-view/company.html?token='+encodeURIComponent(token), pass:pass });
     }).catch(function(){ cb({ url:'https://ofusa2026.github.io/org-view/company.html?token='+encodeURIComponent(token), pass:'' }); });
