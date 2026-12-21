@@ -7518,7 +7518,39 @@ try{
   window.addEventListener('unhandledrejection', function(ev){ __ofErr(ev && ev.reason, 'promise'); });
 }catch(_){}
 // ===== /エラー記録 =====
-var OFUSA_VERSION = 'ver.20261221.18';
+var OFUSA_VERSION = 'ver.20261221.19';
+// ver.20261221.19: AI（Anthropic）の鍵をブラウザに置かない（セキュリティ診断 中-30）。
+//   ブラウザから api.anthropic.com/v1/messages を呼ぶ所は、ここで中継（Edge Function anken-ai-proxy）に送り替える。
+//   鍵はサーバーにだけあり、ログインした職員のトークンで呼ぶ。本文・返事の形は今までと同じなので、各機能はそのまま動く。
+//   ブラウザに残っていた鍵は消し、「鍵があるか」の確認が通るよう ofusa_apiKey には目印の 'server' を入れる。
+(function(){
+  try{ ['ofusa_apiKey','claudeApiKey'].forEach(function(k){ var v=localStorage.getItem(k); if(v && v!=='server') localStorage.setItem(k,'server'); }); if(!localStorage.getItem('ofusa_apiKey')) localStorage.setItem('ofusa_apiKey','server'); localStorage.removeItem('ofusa_lineToken'); }catch(e){}
+  var _of=window.fetch; if(!_of) return;
+  var PROXY='https://ehwlgbwpycglmopiqyty.supabase.co/functions/v1/anken-ai-proxy';
+  var tok=function(){
+    try{ if(window._sb && _sb.auth && _sb.auth.getSession) return _sb.auth.getSession().then(function(r){ return (r&&r.data&&r.data.session&&r.data.session.access_token)||''; }).catch(function(){ return ''; }); }catch(e){}
+    try{ for(var i=0;i<localStorage.length;i++){ var k=localStorage.key(i)||''; if(/^sb-ehwlgbwpycglmopiqyty-auth-token$/.test(k)){ var v=JSON.parse(localStorage.getItem(k)||'null'); if(v&&v.access_token) return Promise.resolve(v.access_token); } } }catch(e){}
+    return Promise.resolve('');
+  };
+  window.fetch=function(u,o){
+    var s=''; try{ s=(typeof u==='string')?u:((u&&u.url)||''); }catch(e){}
+    if(s.indexOf('https://api.anthropic.com/v1/messages')!==0) return _of.apply(window,arguments);
+    var opt=Object.assign({},o||{}); var h=new Headers(opt.headers||{});
+    h.delete('x-api-key'); h.delete('anthropic-dangerous-direct-browser-access');
+    return tok().then(function(t){ if(t) h.set('Authorization','Bearer '+t); opt.headers=h; return _of.call(window,PROXY,opt); });
+  };
+})();
+// ver.20261221.19: 職員が案シスから O-Link（share／company／applicant）を開くときは URL に #olstaff を付ける。
+//   O-Link 側は今まで「同じサイトの案シスのログイン情報」で職員かを見ていたが、案シスを別のサイトに移すと読めなくなるため（利用希望の画面・既読の記録を職員では出さない）。
+//   コピーして送るURLには付かない（開くときだけ）。
+(function(){
+  try{
+    var _ow=window.open;
+    var _mark=function(u){ try{ var s=String(u||''); if(/\/org-view\/(share|company|applicant)\.html/.test(s) && s.indexOf('#')<0) return s+'#olstaff'; return u; }catch(e){ return u; } };
+    window.open=function(u,n,f){ return _ow.call(window,_mark(u),n,f); };
+    document.addEventListener('click',function(e){ try{ var a=e.target&&e.target.closest&&e.target.closest('a[href]'); if(!a) return; var h=a.getAttribute('href'); var m=_mark(h); if(m!==h) a.setAttribute('href',m); }catch(x){} },true);
+  }catch(e){}
+})();
 var TOKUREI_CARD_DAYS = 21;   // ver.20261029.08: 期限の「⚖️ 特例期限」のカードと一覧に出す日数はここだけ（14日 → 21日）。起動直後にカードを描くので上に置く
 
 // ver.20260909.01: 「許可された在留期間」の選択肢（1ヶ月刻み・1ヶ月〜5年）＋その他。O-Link新規案件依頼の「現在の在留期間」と値の形式を統一し、intake流し込み値（例：1年6ヶ月）がそのまま一致・表示されるようにする
@@ -10135,7 +10167,7 @@ var GAS_INTAKE_URL = localStorage.getItem('ofusa_intakeUrl') || GAS_GMAIL_URL;
 // GAS_MAILBOX_URL と同じで既定値を直書きし、localStorage は差し替え用のフォールバックにする。
 // （既定値を空にしていたため全員が手で設定する必要があり、ver.20260725.01で不便だった）
 var GAS_NEWS_URL = localStorage.getItem('ofusa_newsUrl') || 'https://script.google.com/macros/s/AKfycbzwKbD1dIVgMSPaXhD-LMWjPWX-NCfdyDNJHAghgQGUk6RXWt9vX3O-mol2RK-CwwL4/exec';
-var LINE_CHANNEL_TOKEN = localStorage.getItem('ofusa_lineToken') || '';
+var LINE_CHANNEL_TOKEN = 'server';   // ver.20261221.19: LINEの鍵はブラウザに置かない。送るときはサーバーの line-send を使う（中-30）
 var LINE_GROUP_ID = localStorage.getItem('ofusa_lineGroupId') || '';
 
 // ===== JSONP通信ヘルパー（CORS回避）=====
@@ -10425,13 +10457,12 @@ var USERS = (function(){
   return _filterRemovedStaff(JSON.parse(JSON.stringify(DEFAULT_USERS)));
 })();
 function persistUsers(syncToDB){
-  try{localStorage.setItem('ofusa_users',JSON.stringify(USERS));}catch(e){window.__ofErr&&__ofErr(e)}
+  try{localStorage.setItem('ofusa_users',JSON.stringify(USERS.map(function(u){ var o=Object.assign({},u); delete o.password; return o; })));}catch(e){window.__ofErr&&__ofErr(e)}   // ver.20261221.19: ブラウザにもパスワードを残さない（中-31）
   if(syncToDB && DB_READY && USERS.length) {
     var rows = USERS.map(function(u){
       return {
         id: u.name,
         name: u.name,
-        password: u.password || '',
         team: u.team || '',
         is_admin: !!u.isAdmin,
         email: u.email || ''
@@ -10443,6 +10474,7 @@ function persistUsers(syncToDB){
     });
   }
 }
+try{ var _ou=JSON.parse(localStorage.getItem('ofusa_users')||'null'); if(Array.isArray(_ou) && _ou.some(function(u){ return u && 'password' in u; })) localStorage.setItem('ofusa_users', JSON.stringify(_ou.map(function(u){ var o=Object.assign({},u); delete o.password; return o; }))); }catch(e){}   // ver.20261221.19: 前に保存したパスワードを消す（中-31）
 var currentUser = localStorage.getItem('ofusa_currentUser') || '';
 // ver.20260630: 坂育→坂齊への改名に伴うキャッシュ済みcurrentUserの正規化
 // （ブラウザにold名がlocalStorage保存されたままだとgetUser()/canViewKanri()が
@@ -11044,6 +11076,7 @@ function _bnavSlotPick(){
   document.body.appendChild(ov);
 }
 var WHATS_NEW = [
+  { version:'ver.20261221.19', date:'2026-12-21', notify:false, part:false, items:['🔧 案シスを別のサイトに移す準備：案シスから O-Link を開いたときに「職員が開いた」と分かる印を付けるようにしました。Saysay から 1-17号の O-Link 公開の知らせを、別のサイトからでも受け取れるようにしました。','🔒 管理者設定のユーザー一覧・個人設定から「パスワード」の欄をなくしました。使っていなかった古いパスワード（0000 など）を表とブラウザに置かないようにするためです。ログインは今までどおりメールアドレスとパスワードです（セキュリティ診断 中-31）。','🔒 AI と LINE の鍵を、各自のブラウザに置かないようにしました。AI の読み取り・LINE の送信は今までどおり使えます（サーバーを通して送ります。セキュリティ診断 中-30）。'] },
   { version:'ver.20261221.18', date:'2026-12-21', notify:true, part:false, items:['✍️ ［申請人電子署名］で最初にチェックが付く書類を直しました。<b>重要事項説明書</b>は、建設の<b>2号</b>と<b>1号の更新</b>では付きません。<b>1-16号</b>は、<b>更新</b>では受入経験「なし」でも付きません（「1-16号も作る」がオンなら付きます）。AIが作るサイン書類も同じです。'] },
   { version:'ver.20261221.17', date:'2026-12-21', notify:false, part:false, items:['🔒 会社マイページ・申請人マイページ・会社用O-LinkのURLの鍵を、推測しにくい作り方（ブラウザの暗号用の乱数・16文字）にしました。今までのURLはそのまま使えます（セキュリティ診断 低-20）'] },
   { version:'ver.20261221.16', date:'2026-12-21', notify:true, part:false, items:['📝 所属機関の催促「フォーム未回答」に、<b>技人国の案件は出さない</b>ようにしました。技人国は雇用条件セットを作らず、雇用契約書は会社で作ってデータでもらうためです。'] },
@@ -66733,24 +66766,12 @@ function saveUserPw(idx){
   if(!inp)return;
   var newPw=inp.value.trim();
   if(!newPw){showToast('❌ パスワードを入力してください','error');return;}
-  USERS[idx].password=newPw;
-  persistUsers();
-  if(DB_READY){
-    _sb.from('users').update({password:newPw}).eq('id',USERS[idx].name).then(function(r){
-      if(r.error) showToast('❌ 保存失敗: '+JSON.stringify(r.error),'error');
-      else showToast('✅ '+USERS[idx].name+' のパスワードを保存しました');
-    });
-  } else { showToast('✅ ローカルに保存しました（DB未接続）'); }
+  showToast('ℹ️ パスワードはこの表に置かなくなりました。ログインはメールアドレスとパスワードです');   // ver.20261221.19（中-31）
 }
 
 // 全員一括保存
 function saveAllPasswords(){
-  USERS.forEach(function(u,i){
-    var inp=document.getElementById('pw_'+i);
-    if(inp) u.password=inp.value.trim()||'0000';
-  });
-  persistUsers(true);
-  showToast('✅ 全員のパスワードを保存しました');
+  showToast('ℹ️ パスワードはこの表に置かなくなりました。ログインはメールアドレスとパスワードです');   // ver.20261221.19（中-31）
 }
 
 // 全員リセット
@@ -67429,8 +67450,7 @@ function toggleLineTokenVisibility(){
 function saveLineSettings(){
   var t=document.getElementById('adminLineToken');
   if(!t)return;
-  LINE_CHANNEL_TOKEN=t.value.trim();
-  try{localStorage.setItem('ofusa_lineToken',LINE_CHANNEL_TOKEN);}catch(e){window.__ofErr&&__ofErr(e)}
+  t.value='';   // ver.20261221.19: LINEの鍵はブラウザに保存しない。サーバー（line-send）の設定を使う（中-30）
   var s=document.getElementById('lineSettingsStatus');
   if(LINE_CHANNEL_TOKEN){
     if(s)s.innerHTML='<span style="color:#16a34a;">✅ 保存しました</span>';
@@ -67451,7 +67471,8 @@ function sendLineGroupMessage(message,callback,groupId){
   if(!targetGroup){showToast('❌ LINEグループIDが未設定です');if(callback)callback(false);return;}
   showToast('📤 LINE送信中...');
   var driveGasUrl=GAS_URL;
-  jsonpPost(driveGasUrl,'sendLineMessage',{token:LINE_CHANNEL_TOKEN,to:targetGroup,message:message},function(res){
+  // ver.20261221.19: LINEの鍵をGASに渡さず、サーバーの line-send（ログインした職員のトークン）で送る（中-30）
+  var _done=function(res){
     if(res&&res.status==='ok'){
       showToast('✅ LINE送信成功！');
       if(callback)callback(true);
@@ -67461,7 +67482,10 @@ function sendLineGroupMessage(message,callback,groupId){
       showToast('❌ LINE送信失敗: ' + errMsg, 'error');
       if(callback)callback(false);
     }
-  });
+  };
+  Promise.resolve(_sb.functions.invoke('line-send',{ body:{ group_id:targetGroup, text:message, sent_by:(typeof currentUser!=='undefined'?currentUser:null) } })).then(function(r){
+    if(r && !r.error && r.data && r.data.ok!==false) _done({status:'ok'}); else _done({status:'error', msg:(r&&r.error&&r.error.message)||(r&&r.data&&(r.data.error||r.data.message))||'送れませんでした'});
+  }).catch(function(e){ _done({status:'error', msg:String(e&&e.message||e)}); });
 }
 function sendLineCertNotification(pdfFileName,driveFileId,caseData){
   var name='';
@@ -67526,21 +67550,20 @@ function showLineCopyModal(label, msg) {
 
 function renderAdminUsers(){
   var el=document.getElementById('adminContent');if(!el)return;
-  var h='<div style="font-size:12px;color:var(--gray-400);margin-bottom:4px;">パスワード・管理者権限を変更できます。</div>';
+  var h='<div style="font-size:12px;color:var(--gray-400);margin-bottom:4px;">送信元アドレス・管理者権限を変更できます。（ログインはメールアドレスとパスワード。パスワードは各自がログイン後に変えます）</div>';
   h+='<div style="font-size:11px;color:#3b82f6;margin-bottom:10px;">※ ユーザーの追加・削除はチーム管理画面から行ってください。</div>';
   h+='<div style="display:grid;grid-template-columns:1fr 80px 100px 190px 60px 90px;gap:4px;padding:4px 8px;font-size:10px;font-weight:700;color:var(--gray-400);border-bottom:2px solid var(--gray-200);">名前<span>チーム</span><span>パスワード</span><span>📧 送信元メール</span><span>管理者</span><span>操作</span></div>';
   USERS.forEach(function(u,i){
     h+='<div style="display:grid;grid-template-columns:1fr 80px 100px 190px 60px 90px;gap:4px;align-items:center;padding:6px 8px;border-bottom:1px solid var(--gray-200);">';
     h+='<div style="font-size:13px;font-weight:600;padding:4px 0;">'+u.name+'</div>';
     h+='<div style="font-size:11px;color:var(--gray-400);">'+u.team+'</div>';
-    h+='<input value="'+(u.password||'').replace(/"/g,'&quot;')+'" onchange="adminUpdateUser('+i+',\'password\',this.value)" style="font-size:12px;padding:5px 6px;border:1px solid var(--gray-200);border-radius:6px;font-family:monospace;">';
+    h+='<div style="font-size:10px;color:var(--gray-400);" title="ログインはメールアドレスとパスワード（各自が変える）。この表にはパスワードを置きません">メールでログイン</div>';   // ver.20261221.19: パスワードは表に置かない（セキュリティ診断 中-31）
     h+='<input value="'+(u.email||'').replace(/"/g,'&quot;')+'" placeholder="担当の送信元アドレス" onchange="adminUpdateUser('+i+',\'email\',this.value.trim())" style="font-size:11px;padding:5px 6px;border:1px solid var(--gray-200);border-radius:6px;font-family:monospace;">';
     h+='<label style="font-size:10px;white-space:nowrap;cursor:pointer;text-align:center;"><input type="checkbox" '+(u.isAdmin?'checked':'')+' onchange="adminUpdateUser('+i+',\'isAdmin\',this.checked)"> 管理者</label>';
     h+='<button onclick="triggerForceLogoutOne(&quot;'+esc(u.name).replace(/"/g,'&quot;')+'&quot;)" title="このユーザーを強制ログアウト" style="padding:4px 8px;background:white;color:#dc2626;border:1px solid #fca5a5;border-radius:6px;font-size:10px;font-weight:700;cursor:pointer;">🚪 退出</button>';
     h+='</div>';
   });
   h+='<button onclick="persistUsers(true);showToast(\'✅ Supabaseに保存しました\')" style="margin-top:12px;width:100%;padding:10px;background:var(--blue);color:white;border:none;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;">💾 保存（Supabase同期）</button>';
-  h+='<button onclick="resetAllPasswords()" style="margin-top:8px;width:100%;padding:8px;background:white;color:#dc2626;border:1.5px solid #fca5a5;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;">🔑 全員パスワードを0000にリセット</button>';
   h+='<div style="margin-top:24px;padding-top:16px;border-top:2px solid var(--gray-200);">';
   h+='<div style="font-size:14px;font-weight:800;color:var(--navy);margin-bottom:8px;">⚖️ 特例期限 一括自動計算</div>';
   h+='<div style="font-size:11px;color:var(--gray-400);margin-bottom:10px;">特例期限が未入力の案件に、在留期限+2ヶ月を自動入力します。</div>';
@@ -67554,7 +67577,7 @@ function adminUpdateUser(i,field,val){
   try{localStorage.setItem('ofusa_users',JSON.stringify(USERS));}catch(e){window.__ofErr&&__ofErr(e)}
   if(DB_READY){
     var u=USERS[i];
-    var row={id:u.name,name:u.name,team:u.team||'',is_admin:!!u.isAdmin,password:u.password||'0000',email:u.email||''};
+    var row={id:u.name,name:u.name,team:u.team||'',is_admin:!!u.isAdmin,email:u.email||''};   // ver.20261221.19: パスワードは送らない（中-31）
     _sb.from('users').upsert(row,{onConflict:'id'}).then(function(r){
       if(r&&r.error){
         console.error('❌ adminUpdateUser error:', JSON.stringify(r.error));
@@ -67569,9 +67592,7 @@ function adminUpdateUser(i,field,val){
   }
 }
 function resetAllPasswords(){
-  if(!confirm('全員のパスワードを0000にリセットしますか？'))return;
-  USERS.forEach(function(u){u.password='0000';});
-  persistUsers();renderAdminUsers();showToast('🔑 全員のパスワードを0000にリセットしました');
+  showToast('ℹ️ パスワードはこの表に置かなくなりました');   // ver.20261221.19（中-31）
 }
 
 function pushAllToGAS(){
@@ -67633,18 +67654,16 @@ function renderMySettings(){
   h+='<div style="font-size:12px;color:var(--gray-400);">'+user.team+'</div></div>';
   h+='<div style="margin-bottom:14px;"><label style="font-size:11px;font-weight:700;color:var(--gray-400);display:block;margin-bottom:4px;">表示名</label>';
   h+='<input id="myName" value="'+user.name.replace(/"/g,'&quot;')+'" style="width:100%;font-size:14px;padding:8px 12px;border:1.5px solid var(--gray-200);border-radius:8px;box-sizing:border-box;"></div>';
-  h+='<div style="margin-bottom:14px;"><label style="font-size:11px;font-weight:700;color:var(--gray-400);display:block;margin-bottom:4px;">パスワード</label>';
-  h+='<input id="myPass" type="text" value="'+user.password.replace(/"/g,'&quot;')+'" style="width:100%;font-size:14px;padding:8px 12px;border:1.5px solid var(--gray-200);border-radius:8px;box-sizing:border-box;font-family:monospace;"></div>';
+  h+='<div style="margin-bottom:14px;font-size:11.5px;color:var(--gray-400);">🔑 ログインのパスワードは、ログイン画面のメールアドレスとパスワードです（この画面では変えません）。</div>';   // ver.20261221.19（中-31）
   h+='<button onclick="saveMySettings()" style="width:100%;padding:12px;background:var(--blue);color:white;border:none;border-radius:8px;font-size:14px;font-weight:700;cursor:pointer;">💾 保存</button>';
   el.innerHTML=h;
 }
 function saveMySettings(){
   var user=getUser(currentUser);if(!user)return;
   var newName=document.getElementById('myName').value.trim();
-  var newPass=document.getElementById('myPass').value;
   if(!newName){alert('名前を入力してください');return;}
   var oldName=user.name;
-  user.name=newName;user.password=newPass;
+  user.name=newName;
   currentUser=newName;
   try { updateSupabaseUser(newName); } catch(e){window.__ofErr&&__ofErr(e)}
   localStorage.setItem('ofusa_currentUser', newName);
@@ -74521,9 +74540,8 @@ function _kyogikaiTestLine() {
 
 function _kLineNotify(msg, groupId, cb) {
   if (!LINE_CHANNEL_TOKEN || !groupId) { if(cb)cb(false); return; }
-  jsonpPost(GAS_URL, 'sendLineMessage', {token:LINE_CHANNEL_TOKEN, to:groupId, message:msg}, function(res) {
-    if(cb) cb(res && res.status==='ok');
-  });
+  // ver.20261221.19: サーバーの line-send で送る（LINEの鍵をブラウザ・GASに渡さない。中-30）
+  Promise.resolve(_sb.functions.invoke('line-send',{ body:{ group_id:groupId, text:msg, sent_by:(typeof currentUser!=='undefined'?currentUser:null) } })).then(function(r){ if(cb) cb(!!(r && !r.error && r.data && r.data.ok!==false)); }).catch(function(){ if(cb) cb(false); });
 }
 
 async function _loadLineGroupsForKyogikai() {
@@ -106814,7 +106832,7 @@ function toggleApiKeyVisibility(){
   if(!input)return;
   input.type=input.type==='password'?'text':'password';
 }
-function getApiKey(){ return localStorage.getItem('ofusa_apiKey') || localStorage.getItem('claudeApiKey') || ''; }
+function getApiKey(){ return 'server'; }   // ver.20261221.19: 鍵はサーバーだけ（中継 anken-ai-proxy。中-30）
 
 
 function showTableLoading(msg) {
@@ -107106,7 +107124,7 @@ function _p17olOne(x){
     f.style.cssText='position:fixed;left:-20000px;top:0;width:1300px;height:900px;border:0;opacity:0;pointer-events:none;';
     var done=false, to=null;
     var fin=function(res){ if(done) return; done=true; clearTimeout(to); window.removeEventListener('message', onMsg); try{ f.remove(); }catch(e){} resolve(res); };
-    var onMsg=function(e){ var d=e.data; if(e.origin!==location.origin || !d || d.type!=='P17_OLINK_DONE' || d.caseId!==x.cid) return; fin(d); };
+    var onMsg=function(e){ var d=e.data; if((e.origin!==location.origin && e.origin!=='https://ofusa2026.github.io') || !d || d.type!=='P17_OLINK_DONE' || d.caseId!==x.cid) return; fin(d); };
     window.addEventListener('message', onMsg);
     to=setTimeout(function(){ fin({result:'error', error:'Saysayから返事がありませんでした（45秒）'}); }, 45000);
     f.src=url; document.body.appendChild(f);
@@ -124045,7 +124063,7 @@ function getLineGroupDisplayName(g){
 }
 // LINE APIからグループ名を再取得（nameが「グループ」の場合）
 function refreshLineGroupNames(groups, callback){
-  if(!LINE_CHANNEL_TOKEN||!groups||!groups.length){if(callback)callback(groups);return;}
+  if(true){if(callback)callback(groups);return;}   // ver.20261221.19: LINEの鍵をGASに渡さない（中-30）。グループ名はDBの名前を使う
   var needRefresh=groups.filter(function(g){return !g.name||g.name==='グループ'||g.name==='Group';});
   if(!needRefresh.length){if(callback)callback(groups);return;}
   var done=0;
@@ -176773,7 +176791,7 @@ function loadAllFromSupabase() {
   };
   
   // 0. ユーザー（パスワード含む）
-  _sb.from('users').select('*').then(function(res) {
+  _sb.from('users').select('id,name,team,is_admin,email').then(function(res) {   // ver.20261221.19: パスワードの列は読まない（中-31）
     if (!res.error && res.data && res.data.length) {
       // ver.20260608.15: ユーザー名リストは「チーム管理(teamData)」を唯一の正とする。
       // usersテーブルは “パスワード・管理者権限” のクレデンシャル供給のみ（名前リストの置き換えはしない）。
@@ -177157,8 +177175,9 @@ function loadAllFromSupabase() {
   //   直書きの既定値のまま動いていた（2026/07/02 個人事業主・07/15 法人住民税の事故）。
   //   起動時に必要なキーだけを取得するよう変更。行数が増えても上限に当たらない。
   var _SETTINGS_KEYS = [
-    'doc_check','co_doc_check','team_data','kanri_viewers','api_key',
-    'line_token','line_group_id','tplMappings','tpl_mappings_data',
+    'doc_check','co_doc_check','team_data','kanri_viewers',
+    'line_group_id',   // ver.20261221.19: api_key・line_token は読まない（中-30）
+   'tplMappings','tpl_mappings_data',
     'aiCheckFields','aiCheckRules','caseGroups','docTextRules',
     'tplGroups','tplLangs','saved_mails','edit_history',   // ver.20261208.23: skipped_fields は表 skipped_field_scopes から読む（_sfLoadAll）
     'ai_check_rules_data','line_sent_history','gas_mailbox_url','userPHMap',
@@ -177212,9 +177231,7 @@ function loadAllFromSupabase() {
             } catch(e){ console.warn('kanri_viewers parse err:', e); }
           }
           // case_chats: settings からの読み込み廃止（case_notesテーブルで管理）
-          if(s.key==='api_key' && s.value) { localStorage.setItem('ofusa_apiKey',s.value); }
           // ver.20260716.19: empHearing_* は上の専用ページングクエリで取得（この分岐は廃止）
-          if(s.key==='line_token' && s.value) { LINE_CHANNEL_TOKEN = s.value; }
           if(s.key==='line_group_id' && s.value) { LINE_GROUP_ID = s.value; }
           if(s.key==='tplMappings' || s.key==='tpl_mappings_data') {
             var dbMap = typeof s.value === 'string' ? JSON.parse(s.value) : s.value;
