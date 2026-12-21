@@ -7518,7 +7518,7 @@ try{
   window.addEventListener('unhandledrejection', function(ev){ __ofErr(ev && ev.reason, 'promise'); });
 }catch(_){}
 // ===== /エラー記録 =====
-var OFUSA_VERSION = 'ver.20261221.13';
+var OFUSA_VERSION = 'ver.20261221.14';
 var TOKUREI_CARD_DAYS = 21;   // ver.20261029.08: 期限の「⚖️ 特例期限」のカードと一覧に出す日数はここだけ（14日 → 21日）。起動直後にカードを描くので上に置く
 
 // ver.20260909.01: 「許可された在留期間」の選択肢（1ヶ月刻み・1ヶ月〜5年）＋その他。O-Link新規案件依頼の「現在の在留期間」と値の形式を統一し、intake流し込み値（例：1年6ヶ月）がそのまま一致・表示されるようにする
@@ -11044,6 +11044,7 @@ function _bnavSlotPick(){
   document.body.appendChild(ov);
 }
 var WHATS_NEW = [
+  { version:'ver.20261221.14', date:'2026-12-21', notify:true, part:false, items:['🗓 UP書類の新しい流れ（AI → カンボジアの方が全部確認・振り分け・答え合わせ → 日本側は差し戻しだけ）は、<b>12/22（火）から</b>始めます。今日は今までどおりです（画面に案内を出しています）。'] },
   { version:'ver.20261221.13', date:'2026-12-21', notify:true, part:false, items:['🇯🇵 <b>「未確認のUP書類」を、日本側でやることだけ出す画面</b>にしました。上のボタンで［🇯🇵 日本側でやること］［🤖 AI判定待ち］［🇰🇭 カンボジア確認待ち］を切り替えます（待ちの2つは見るだけ）。12/1以降に届いてまだ確認していない書類は、すべて AI → カンボジアの方 の流れに乗せました（AIの引継ぎもカンボジアの方が先に見ます）。'] },
   { version:'ver.20261221.12', date:'2026-12-21', notify:true, part:false, items:['📭 差し戻しの案内文に<b>「未提出（まだ届いていない書類）」もいっしょに</b>入れて、<b>再提出と未提出を1通で</b>送れるようにしました。未提出は催促と同じ数え方で自動で出し、チェックで外せます。送ると、再提出・未提出の書類の<b>依頼日を今日に更新</b>します（催促は今日から数え直し）。'] },
   { version:'ver.20261221.11', date:'2026-12-21', notify:true, part:false, items:['📤 <b>カンボジアの方からの差し戻しの流れ</b>を作りました（未確認のUP書類）。① 日本側でチェック：［✅ 差し戻しでOK］か［🙅 差し戻し不要（問題なし）］。② OKなら🤖 AIが案内文を作ります（直せます）。③［📤 申請人に送る／所属機関に送る］で公式アカウントからそのまま送れます。送ると書類は「差し戻し送信済み」になり、催促は今日から数え直します。問題なしにしたときはAIの答え合わせも直します。'] },
@@ -69837,11 +69838,14 @@ function _khUpGroupsOf(rows){
 var KH_FLOW_START='2026-12-01T00:00:00+09:00';   // ver.20261221.13: 12/1以降のまだ確認していない書類は、すべて AI → カンボジアの方 の流れ
 var KH_AIOK_START='2026-12-21T00:00:00+09:00';   // AIが確認済みにした書類をカンボジアの方に回すのは12/21から
 var KH_AI_WAIT_MIN=180;   // AIがまだ見ていなくても、3時間たったらカンボジアの方に出す
-function _khFlowRow(r){ return !!r && Date.parse(r.created_at||0)>=Date.parse(KH_FLOW_START); }
+var KH_FLOW_ON_AT='2026-12-22T00:00:00+09:00';   // ver.20261221.14: 新しい流れ（AI→カンボジアの方→日本側）は 12/22（火）から。それまでは今までどおり
+function _khFlowOn(){ return Date.now()>=Date.parse(KH_FLOW_ON_AT); }
+function _khFlowRow(r){ return _khFlowOn() && !!r && Date.parse(r.created_at||0)>=Date.parse(KH_FLOW_START); }
 function _khAiDone(r){ return !!(r && (r.ai_checked_at || /^(ok|ng|unsure)$/.test(String(r.ai_result||'')))); }
 function _khHumanDone(r){ return !!((r.confirmed_at && !_khIsAiBy(r.confirmed_by)) || (r.handoff_at && !_khIsAiBy(r.handoff_by)) || r.handoff_done_at); }
 function _upKhWaiting(r){ return _khFlowRow(r) && !r.kh_checked_at && !_khHumanDone(r); }   // カンボジアの方の確認待ち（担当の「未確認」には出さない）
-function _khAiOkLoad(force){   // AIが確認済みにした書類（未確認の一覧に入らない）も、カンボジアの方の確認に出す
+function _khAiOkLoad(force){ if(!_khFlowOn()) return; _khAiOkLoad2(force); }
+function _khAiOkLoad2(force){   // AIが確認済みにした書類（未確認の一覧に入らない）も、カンボジアの方の確認に出す
   if(window._khAiOkLoading || typeof DB_READY==='undefined' || !DB_READY) return;
   if(!force && window._khAiOkAt && Date.now()-window._khAiOkAt<60000) return;
   window._khAiOkLoading=true;
@@ -69965,6 +69969,7 @@ function _khFbHtml(g){
 // ver.20261221.10: UP書類の確認を、カンボジアの方1人ずつに振り分ける（同じ書類を2人で見ない）。振り分けはDB（kh_up_assign）が1か所でまとめて決める
 function _khUpAssigneeOf(g){ var r=(g&&g.rows||[]).filter(function(x){ return x.kh_assignee; })[0]; return r?r.kh_assignee:''; }
 function _khUpAssignRun(force){
+  if(!_khFlowOn()) return;   // ver.20261221.14: 振り分けも12/22から
   if(window._khAsgLoading || typeof DB_READY==='undefined' || !DB_READY) return;
   if(!force && window._khAsgAt && Date.now()-window._khAsgAt<60000) return;
   var gs=_khUpPendingGroups().filter(function(g){ return g.rows.some(function(r){ return !r.kh_assignee && r.id!=null; }); });
@@ -70147,7 +70152,8 @@ function _khRenderUp(el){
   if(sk.length>1){ h+='<div style="display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin-bottom:8px;"><span style="font-size:11px;color:#64748b;font-weight:800;">担当で絞る</span>';
     sk.forEach(function(s){ h+='<span data-v="'+_khEsc(s)+'" onclick="window._khUpStaff=(window._khUpStaff===this.dataset.v)?\'\':this.dataset.v;_khRefresh();" class="kh-pick'+(stf===s?' on':'')+'">'+_khEsc(s)+'<b>'+staffCount[s]+'</b></span>'; });
     h+='</div>'; }
-  h+='<div style="font-size:11px;color:#166534;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:6px 10px;margin:0 0 8px;line-height:1.6;">🔁 流れ / Flow：🤖 AIが確認 → 🇰🇭 ここで全部確認 → 問題なし＝「✓ 確認OK」で完了／問題あり＝「→ 日本に引継ぎ」で担当へ<br><span style="color:#64748b;">AI checks first → you check everything → OK = done / Problem = hand off to Japan</span></div>';
+  if(!_khFlowOn()) h+='<div style="font-size:11px;color:#92400e;background:#fffbeb;border:1px solid #fcd34d;border-radius:8px;padding:6px 10px;margin:0 0 8px;">🗓 新しい流れ（AI → ここで全部確認 → 振り分け・答え合わせ）は <b>12/22（火）から</b>です。今日は今までどおりです。<br><span style="color:#64748b;">The new flow starts on Dec 22 (Tue). Today, please work as usual.</span></div>';
+  if(_khFlowOn()) h+='<div style="font-size:11px;color:#166534;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:6px 10px;margin:0 0 8px;line-height:1.6;">🔁 流れ / Flow：🤖 AIが確認 → 🇰🇭 ここで全部確認 → 問題なし＝「✓ 確認OK」で完了／問題あり＝「→ 日本に引継ぎ」で担当へ<br><span style="color:#64748b;">AI checks first → you check everything → OK = done / Problem = hand off to Japan</span></div>';
   h+=_khFbStatsHtml();
   var _aw=_khAiWaitRows().filter(function(r){ return _upKindOf(r)===kind; });
   if(_aw.length) h+='<div style="font-size:11px;font-weight:800;color:#6d28d9;margin:0 0 8px;">🤖 AIが確認中 '+_aw.length+'件（AIのあとにここに出ます）/ AI is checking</div>';
@@ -72792,7 +72798,8 @@ function renderReviewAiOkTab(el, kind){
     window._aiOkLoading=window._aiOkLoading||{};
     if(!window._aiOkLoading[key]){
       window._aiOkLoading[key]=true;
-      var q=_sb.from('upload_notifications').select('id,case_id,company_id,company_name,doc_label,file_names,drive_url,ai_note,confirmed_at,source').eq('confirmed_by','書類エージェント(AI)').eq('ai_result','ok').gte('confirmed_at',_aiOkSince(d)).lt('created_at',KH_AIOK_START);
+      var q=_sb.from('upload_notifications').select('id,case_id,company_id,company_name,doc_label,file_names,drive_url,ai_note,confirmed_at,source').eq('confirmed_by','書類エージェント(AI)').eq('ai_result','ok').gte('confirmed_at',_aiOkSince(d));
+      if(typeof _khFlowOn==='function' && _khFlowOn()) q=q.lt('created_at',KH_AIOK_START);   // ver.20261221.14: 12/22からは、12/21以降の分はカンボジアの方が見る
       var u=_aiOkUntil(d); if(u) q=q.lt('confirmed_at',u);
       q.order('confirmed_at',{ascending:false}).limit(2000).then(function(r){
         window._aiOkLoading[key]=false;
@@ -179950,7 +179957,7 @@ function showUploadNotifyModal(kind) {
     h += '<div class="mdl-head" style="padding:14px 16px;border-bottom:1px solid #e5e7eb;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-shrink:0;flex-wrap:wrap;">';
     var _isCo = (window._uploadModalKind === 'company');
     var _unit = _isCo ? '社' : '案件';
-    var _ttl  = (_upTab==='aiwait' ? '🤖 AI判定待ち' : (_upTab==='khwait' ? '🇰🇭 カンボジア確認待ち' : (_upTab==='aiok' ? '📁 AI確認済み' : '🇯🇵 日本側でやること'))) + (_isCo ? '（所属機関のUP書類）' : '（人材のUP書類）');
+    var _ttl  = (_upTab==='aiwait' ? '🤖 AI判定待ち' : (_upTab==='khwait' ? '🇰🇭 カンボジア確認待ち' : (_upTab==='aiok' ? '📁 AI確認済み' : (_khFlowOn()?'🇯🇵 日本側でやること':'📤 未確認のUP書類')))) + (_isCo ? '（所属機関のUP書類）' : '（人材のUP書類）');
     h += '<div style="font-size:14px;font-weight:800;flex:1 1 100%;min-width:12em;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' + _ttl + '（' + groups.length + _unit + '・' + showList.length + '件）'
       + '<button onclick="_upckOpen(\'' + (_isCo?'company':'person') + '\')" title="AIの判定を見ながら、📤 UP時の確認点を1つずつ確かめて確定します" style="font-size:12px;font-weight:800;padding:5px 12px;border:none;border-radius:8px;background:#1e3a5f;color:#fff;cursor:pointer;">📤 1件ずつ確認して確定</button></div>';   // ver.20261208.15
     h += '<div style="display:flex;gap:6px;align-items:center;">';
@@ -179967,12 +179974,13 @@ function showUploadNotifyModal(kind) {
     // ver.20261218.19: ［未確認］［🤖 AIが確認済み］の切り替え（中身は確認事項の「🤖 AIが確認済み」と同じ）
     var _tb = function(on, col, js, lb, tt){ return '<button onclick="'+js+'" title="'+tt+'" style="font-size:12px;font-weight:700;padding:5px 12px;border-radius:8px;cursor:pointer;border:1.5px solid '+(on?col:'#e2e8f0')+';background:'+(on?col:'#fff')+';color:'+(on?'#fff':'#64748b')+';">'+lb+'</button>'; };
     h += '<div style="display:flex;gap:6px;flex-wrap:wrap;padding:8px 16px;border-bottom:1px solid #f1f5f9;flex-shrink:0;">'
-       + _tb(_upTab==='todo', '#2563eb', "_uploadModalTabSet('todo')", '🇯🇵 日本側でやること '+_lTodo.length, 'カンボジアの方から差し戻しが来た書類など、担当がやること')
-       + _tb(_upTab==='aiwait', '#64748b', "_uploadModalTabSet('aiwait')", '🤖 AI判定待ち '+_lAi.length, 'AIがまだ見ていない書類（見るだけ）')
-       + _tb(_upTab==='khwait', '#16a34a', "_uploadModalTabSet('khwait')", '🇰🇭 カンボジア確認待ち '+_lKh.length, 'AIのあと、カンボジアの方が確認している書類（見るだけ）')
-       + _tb(_aiTab, '#7c3aed', "_uploadModalTabSet('aiok')", '📁 AI確認済み（12/20まで） <span id="_upAiOkBadge" style="display:none;background:'+(_aiTab?'#fff':'#7c3aed')+';color:'+(_aiTab?'#6d28d9':'#fff')+';border-radius:99px;padding:0 6px;font-size:10px;">0</span>', '書類エージェント（AI）が確認OKにした書類（見るだけ）')
+       + _tb(_upTab==='todo', '#2563eb', "_uploadModalTabSet('todo')", (_khFlowOn()?'🇯🇵 日本側でやること ':'📤 未確認 ')+_lTodo.length, 'カンボジアの方から差し戻しが来た書類など、担当がやること')
+       + (!_khFlowOn()?'':_tb(_upTab==='aiwait', '#64748b', "_uploadModalTabSet('aiwait')", '🤖 AI判定待ち '+_lAi.length, 'AIがまだ見ていない書類（見るだけ）')
+       + _tb(_upTab==='khwait', '#16a34a', "_uploadModalTabSet('khwait')", '🇰🇭 カンボジア確認待ち '+_lKh.length, 'AIのあと、カンボジアの方が確認している書類（見るだけ）'))
+       + _tb(_aiTab, '#7c3aed', "_uploadModalTabSet('aiok')", (_khFlowOn()?'📁 AI確認済み（12/20まで） ':'🤖 AIが確認済み ')+'<span id="_upAiOkBadge" style="display:none;background:'+(_aiTab?'#fff':'#7c3aed')+';color:'+(_aiTab?'#6d28d9':'#fff')+';border-radius:99px;padding:0 6px;font-size:10px;">0</span>', '書類エージェント（AI）が確認OKにした書類（見るだけ）')
        + '</div>';
-    if (!_aiTab){ var _ex = _upTab==='aiwait' ? '🤖 届いた書類を、AIが順番に見ています。終わるとカンボジアの方に回ります。<b>ここは見るだけ</b>です。' : (_upTab==='khwait' ? '🇰🇭 AIのあと、カンボジアの方が確認しています。問題がなければ完了、問題があれば「日本側でやること」に来ます。<b>ここは見るだけ</b>です。' : '🇯🇵 <b>担当がやること</b>だけ出ます（カンボジアの方からの差し戻しなど）。AI判定待ち・カンボジア確認待ちは上のボタンで見られます。'); h += '<div style="padding:7px 16px;background:'+(_upTab==='todo'?'#eff6ff':'#f8fafc')+';border-bottom:1px solid #e2e8f0;font-size:11.5px;color:#334155;line-height:1.6;flex-shrink:0;">'+_ex+'</div>'; }
+    if (!_aiTab && !_khFlowOn()) h += '<div style="padding:7px 16px;background:#fffbeb;border-bottom:1px solid #fcd34d;font-size:11.5px;color:#92400e;flex-shrink:0;">🗓 12/22（火）から、ここは「🇯🇵 日本側でやること」（カンボジアの方からの差し戻しなど）だけになります。今日は今までどおりです。</div>';
+    if (!_aiTab && _khFlowOn()){ var _ex = _upTab==='aiwait' ? '🤖 届いた書類を、AIが順番に見ています。終わるとカンボジアの方に回ります。<b>ここは見るだけ</b>です。' : (_upTab==='khwait' ? '🇰🇭 AIのあと、カンボジアの方が確認しています。問題がなければ完了、問題があれば「日本側でやること」に来ます。<b>ここは見るだけ</b>です。' : '🇯🇵 <b>担当がやること</b>だけ出ます（カンボジアの方からの差し戻しなど）。AI判定待ち・カンボジア確認待ちは上のボタンで見られます。'); h += '<div style="padding:7px 16px;background:'+(_upTab==='todo'?'#eff6ff':'#f8fafc')+';border-bottom:1px solid #e2e8f0;font-size:11.5px;color:#334155;line-height:1.6;flex-shrink:0;">'+_ex+'</div>'; }
     if (_aiTab) {
       h += '<div id="_upAiOkBody" style="flex:1;overflow-y:auto;padding:10px 16px;"></div>';
       inner.innerHTML = h;
