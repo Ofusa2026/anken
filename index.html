@@ -7518,7 +7518,7 @@ try{
   window.addEventListener('unhandledrejection', function(ev){ __ofErr(ev && ev.reason, 'promise'); });
 }catch(_){}
 // ===== /エラー記録 =====
-var OFUSA_VERSION = 'ver.20261222.33';
+var OFUSA_VERSION = 'ver.20261222.34';
 // ver.20261221.19: AI（Anthropic）の鍵をブラウザに置かない（セキュリティ診断 中-30）。
 //   ブラウザから api.anthropic.com/v1/messages を呼ぶ所は、ここで中継（Edge Function anken-ai-proxy）に送り替える。
 //   鍵はサーバーにだけあり、ログインした職員のトークンで呼ぶ。本文・返事の形は今までと同じなので、各機能はそのまま動く。
@@ -11148,6 +11148,7 @@ function _bnavSlotPick(){
   document.body.appendChild(ov);
 }
 var WHATS_NEW = [
+  { version:'ver.20261222.34', date:'2026-12-22', notify:true, part:false, items:['🖊 <b>押印リンクの委任状が作れなくなっていたのを直しました</b>（建設の案件）。12/21に案シスの住所が変わってから、委任状を作るところで「Cannot read properties of null」と出て、毎回「委任状なしで作成しますか？」になっていました。これからは案シスの中で委任状を作るので、そのまま押印リンクに付きます。文面・書体（IPA明朝）はSaysayの委任状と同じです。申請種別は所属機関の受入経験（有→変更申請／無→新規申請）で自動で選びます。'] },
   { version:'ver.20261222.33', date:'2026-12-22', notify:true, part:true, items:['📐 ［🔎 1件ずつ確認 Step］の<b>上の帯を薄く</b>しました。「🔗 案シスの登録と見比べる」は<b>たたんだ状態</b>で出ます（押すと開きます）。AIがOKのときの長い理由も［理由を見る / Why］にたたみました。<b>確認項目がすぐ見えます</b>。'] },
   { version:'ver.20261222.32', date:'2026-12-22', notify:true, part:true, items:['📊 ［🔎 1件ずつ確認 Step］の項目を<b>「確認項目｜AI｜🇰🇭 カンボジア」の3つの列</b>にしました。AIの✅❌❓が真ん中の列にそろい、その横で自分の［☑ OK］［❌ 問題］を押す形です。', '❓ AIが❌・❓にした項目は<b>「AIが❌にした理由」</b>をその場に赤で出します。AIがOKの項目は白いままで、色が付いている行だけ見れば済みます。'] },
   { version:'ver.20261222.31', date:'2026-12-22', notify:true, part:true, items:['🔁 ［🔎 1件ずつ確認 Step］に<b>連続</b>を付けました。その人の書類が終わると、<b>次の人が自動で開きます</b>（一覧に戻らない）。上の［🔁 連続］で切り替えられ、残り何人かも出ます。', '🇰🇭 同じ画面に<b>「あなたの判定 Your answer」の行</b>を置きました。項目を一つずつ見なくても、［✅ 問題なし］を押せば<b>その書類をまとめてOK</b>にできます。おかしいときだけ下の項目で［❌ 問題］を押してから［❌ 問題あり］。'] },
@@ -122555,69 +122556,83 @@ async function _oshiinIninPdfIfKensetsu(caseId, force){
   console.warn('inin pdf err (final):', lastErr);
   return { error: lastErr };
 }
+/* ver.20261222.32: 案シスの住所が ansys.gyosei-cambo.com に変わった（2026/12/21 14:18 の引っ越し）あと、
+   Saysay（ofusa2026.github.io/docs）のページは案シスから見て「別のサイト」になった。
+   別のサイトのページは中（contentDocument）をのぞけないので、委任状を撮るところで必ず
+   「Cannot read properties of null (reading 'getElementById')」になり、委任状が作れなくなっていた。
+   委任状（国交省・変更）は案シスの中にも同じ文面（KOKKO_ININ_TPL）があるので、iframe を使わず案シスの中で組み立てて撮る。
+   書体は Saysay と同じ IPA明朝（docs/fonts/saysay_fonts.css）を読み込んでから撮るので、どのPC・だれが作っても同じ字になる。 */
+var _SAYSAY_FONT_CSS='https://ofusa2026.github.io/docs/fonts/saysay_fonts.css';
+var _INI_PDF_CSS="#_iniPdfBox .doc{background:#fff;width:794px;min-height:1123px;margin:0;padding:15mm 15mm 12mm 15mm;font-family:'Saysay Mincho','MS Mincho','Yu Mincho','Hiragino Mincho ProN',serif;font-size:9pt;line-height:1.7;color:#000;box-sizing:border-box;position:relative;overflow:hidden;}"
+  +"#_iniPdfBox .doc *{font-family:'Saysay Mincho','MS Mincho','Yu Mincho','Hiragino Mincho ProN',serif;}"
+  +"#_iniPdfBox .page-num-label{display:none;}";
+function _iniLoadSaysayFont(){
+  return new Promise(function(res){
+    try{
+      if(document.getElementById('_saysayFontCss')) return res();
+      var l=document.createElement('link'); l.id='_saysayFontCss'; l.rel='stylesheet'; l.href=_SAYSAY_FONT_CSS;
+      l.onload=function(){ res(); };
+      l.onerror=function(){ console.warn('[委任状] Saysayの書体を読み込めませんでした（このPCの明朝で作ります）'); res(); };
+      document.head.appendChild(l);
+      setTimeout(res, 8000);   // 読めなくても止めない
+    }catch(e){ res(); }
+  });
+}
 async function _oshiinIninPdfOnce(caseId, c){
   await _ensureH2CjsPDF();
-  var iframe=document.createElement('iframe');
-  // ver.20260911.14: ininjou.html はプレビュー枠が用紙幅(794px)より狭いと .doc に CSS zoom で縮小を掛ける。
-  //   html2canvas は zoom を正しく扱えず文字が重なるため、iframe を十分広くして zoom が掛からないようにする（＋描画直前に zoom=1 を強制）
-  iframe.style.cssText='position:fixed;left:-9999px;top:0;width:1300px;height:1600px;border:0;visibility:hidden;';
-  document.body.appendChild(iframe);
+  var jsPDFCtor=(window.jspdf&&window.jspdf.jsPDF)||window.jsPDF;
+  if(!jsPDFCtor || typeof html2canvas!=='function') return { error:'PDFライブラリ未ロード' };
+  if(typeof _iniFillTpl!=='function') return { error:'委任状のひな形が読み込めていません' };
+  // ① 会社情報（Saysayの委任状と同じ項目）
+  var co=null, cid=(c&&(c.companyId||c.company_id))||'', cname=(c&&(c.company||c.org))||'';
   try{
-    await new Promise(function(res,rej){
-      var to=setTimeout(function(){ rej(new Error('委任状ページの読み込みタイムアウト')); }, 20000);
-      iframe.onload=function(){ clearTimeout(to); res(); };
-      iframe.onerror=function(){ clearTimeout(to); rej(new Error('委任状ページを開けません')); };
-      iframe.src='https://ofusa2026.github.io/docs/ininjou.html';
-    });
-    var win=iframe.contentWindow, doc=iframe.contentDocument;
-    var msg={type:'SELECT_CASE', info:{caseId:caseId, companyName:(c.company||''), companyId:(c.companyId||c.company_id||null)}};
-    await new Promise(function(res){ setTimeout(res, 600); });   // ページ側のリスナー準備待ち
-    var sent=0; var sendIt=function(){ try{ win.postMessage(msg,'*'); sent++; }catch(e){window.__ofErr&&__ofErr(e)} };
-    sendIt();
-    var ok=await new Promise(function(res){
-      var t0=Date.now();
-      (function poll(){
-        var f=doc.getElementById('f_company');
-        if(f && String(f.value||'').trim()) return setTimeout(function(){ res(true); }, 800);   // 反映後の再描画ぶん少し待つ
-        var el=Date.now()-t0;
-        if(el>20000) return res(false);
-        if((el>2500 && sent<2) || (el>6000 && sent<3) || (el>11000 && sent<4)) sendIt();   // 取りこぼし対策の再送
-        setTimeout(poll, 300);
-      })();
-    });
-    var _fc=doc.getElementById('f_company');
-    if(!ok || !_fc || !String(_fc.value||'').trim()) return { error:'委任状に会社情報が反映されませんでした（20秒タイムアウト／会社情報が空）' };
-    // ver.20260911.13: html2canvasの日本語字幅ズレ（文字の重なり・潰れ）対策。画面と canvas で同じWebフォントを使う。
-    // ver.20261222.10: 前は源ノ明朝（Noto Serif JP）に差し替えていたが、Saysay が全書類をIPA明朝（'Saysay Mincho'＝docs/fonts/ipam.ttf）で
-    //   出すようになったので、委任状もそのまま Saysay の書体で撮る（ほかの書類・AIと同じ字にそろえる）。読み込み終わるのを待つだけ。
+    if(!cid && !cname){
+      var r0=await _sb.from('cases').select('company,company_id').eq('id',caseId).maybeSingle();
+      if(r0 && r0.data){ cid=r0.data.company_id||''; cname=r0.data.company||''; }
+    }
+    var sel='name,pref,city,address,tel,rep_title,rep_name,kokko_experience';
+    if(cid){ var r1=await _sb.from('companies').select(sel).eq('id',cid).limit(1); if(r1&&r1.error) throw r1.error; co=(r1&&r1.data&&r1.data[0])||null; }
+    if(!co && cname){ var r2=await _sb.from('companies').select(sel).eq('name',cname).limit(1); if(r2&&r2.error) throw r2.error; co=(r2&&r2.data&&r2.data[0])||null; }
+  }catch(e){ return { error:'会社情報を読めませんでした：'+((e&&e.message)||String(e)) }; }
+  if(!co || !String(co.name||'').trim()) return { error:'委任状に入れる所属機関の情報が見つかりません（名称・住所・代表者を登録してください）' };
+  // ② 申請種別：受入経験 有→変更申請／無→新規申請（Saysayの applyKokkoExp と同じ）
+  var at=(String(co.kokko_experience||'')==='無')?'new':'change';
+  var n=new Date();
+  var html=_iniFillTpl({
+    docDate:n.getFullYear()+'年'+(n.getMonth()+1)+'月'+n.getDate()+'日',
+    coAddr:((co.pref||'')+(co.city||'')+(co.address||'')),
+    coName:co.name||'', coTel:co.tel||'',
+    repTitle:co.rep_title||'', repName:co.rep_name||''
+  }, at);
+  // ③ 画面の外に用紙を組み立てて撮る（Saysayの委任状と同じ大きさ・余白・行間・書体）
+  await _iniLoadSaysayFont();
+  var box=document.createElement('div');
+  box.id='_iniPdfBox';
+  box.style.cssText='position:fixed;left:-99999px;top:0;width:794px;background:#fff;z-index:-1;';
+  box.innerHTML='<style>'+_INI_PDF_CSS+'</style>'+html;
+  document.body.appendChild(box);
+  try{
     try{
-      if(doc.fonts && doc.fonts.load){
-        await Promise.race([ doc.fonts.load('400 10pt "Saysay Mincho"','委任状殿印Aa1'), new Promise(function(r){ setTimeout(r, 8000); }) ]);
+      if(document.fonts && document.fonts.load){
+        await Promise.race([ document.fonts.load('400 9pt "Saysay Mincho"','委任状殿印Aa1'), new Promise(function(r){ setTimeout(r, 8000); }) ]);
       }
-      if(doc.fonts && doc.fonts.ready){ await Promise.race([ doc.fonts.ready, new Promise(function(r){ setTimeout(r, 3000); }) ]); }
-      await new Promise(function(r){ setTimeout(r, 500); });   // フォント適用後の再レイアウト待ち
+      if(document.fonts && document.fonts.ready){ await Promise.race([ document.fonts.ready, new Promise(function(r){ setTimeout(r, 3000); }) ]); }
+      await new Promise(function(r){ setTimeout(r, 300); });   // 書体が効いたあとの組み直し待ち
     }catch(e){ console.warn('委任状フォント読込スキップ', e); }
-    var pages=doc.querySelectorAll('.doc');
-    if(!pages.length) return { error:'委任状のプレビューが見つかりません' };
-    var jsPDFCtor=(win.jspdf&&win.jspdf.jsPDF)||(window.jspdf&&window.jspdf.jsPDF)||window.jsPDF;
-    var h2c=win.html2canvas||window.html2canvas;
-    if(!jsPDFCtor||!h2c) return { error:'PDFライブラリ未ロード' };
+    var pages=box.querySelectorAll('.doc');
+    if(!pages.length) return { error:'委任状のひな形が空です' };
     var pdf=new jsPDFCtor({unit:'mm', format:'a4', orientation:'portrait'});
-    // ver.20260911.14: 描画直前に縮小（zoom/transform）を解除して原寸で描く（文字の重なり防止）
-    for(var z=0;z<pages.length;z++){ try{ pages[z].style.zoom='1'; pages[z].style.transform='none'; }catch(e){window.__ofErr&&__ofErr(e)} }
-    await new Promise(function(r){ setTimeout(r, 300); });
     for(var i=0;i<pages.length;i++){
-      var canvas=await h2c(pages[i], {scale:2, useCORS:true, backgroundColor:'#ffffff'});
+      var canvas=await html2canvas(pages[i], {scale:2, useCORS:true, backgroundColor:'#ffffff'});
       var img=canvas.toDataURL('image/jpeg', 0.92);
-      var ph=canvas.height*210/canvas.width; // A4幅基準
+      var ph=canvas.height*210/canvas.width;   // A4幅基準
       if(i>0) pdf.addPage();
       pdf.addImage(img, 'JPEG', 0, 0, 210, Math.min(ph, 297));
     }
-    var dataUri=pdf.output('datauristring');
-    var base64=String(dataUri).split(',')[1];
+    var base64=String(pdf.output('datauristring')).split(',')[1];
     if(!base64) return { error:'PDF化に失敗しました' };
     return { base64: base64, pageCount: pages.length };
-  } finally { try{ document.body.removeChild(iframe); }catch(e){window.__ofErr&&__ofErr(e)} }
+  } finally { try{ document.body.removeChild(box); }catch(e){window.__ofErr&&__ofErr(e)} }
 }
 // html2canvas / jsPDF の遅延ロード（既にあれば何もしない。ロード失敗時も固まらず resolve）
 function _ensureH2CjsPDF(){
@@ -202003,23 +202018,31 @@ var KOKKO_ININ_TPL = '<div class="doc">'
   + '</div>';
 
 function _kiVal(id){var e=document.getElementById(id);return e?String(e.value||''):'';}
-function _kiFill(forPrint){
-  var at=_kiVal('ki_appType')||'change';
-  var hl = function(sel){ return forPrint ? '' : (sel ? 'padding:2px 4px;background:#d1fae5;border-left:3px solid #059669;cursor:pointer;' : 'padding:2px 4px;cursor:pointer;'); };
-  var clk = function(v){ return forPrint ? '' : ' onclick="_kiSetAppType(\''+v+'\')" title="クリックで申請種別を切り替え"'; };
+// ver.20261222.32: 委任状の文面を値から組み立てる（画面のプレビューと、押印リンクのPDFで同じひな形を使う）
+//   screen=true のときだけ、申請種別をクリックで切り替えられる色付きの行にする
+function _iniFillTpl(v, at, screen){
+  v=v||{}; at=at||'change';
+  var hl = function(sel){ return screen ? (sel ? 'padding:2px 4px;background:#d1fae5;border-left:3px solid #059669;cursor:pointer;' : 'padding:2px 4px;cursor:pointer;') : ''; };
+  var clk = function(x){ return screen ? (' onclick="_kiSetAppType(\''+x+'\')" title="クリックで申請種別を切り替え"') : ''; };
   return KOKKO_ININ_TPL
     .replace('{{hlNew}}', hl(at==='new')).replace('{{clkNew}}', clk('new'))
     .replace('{{hlChange}}', hl(at==='change')).replace('{{clkChange}}', clk('change'))
     .replace('{{hlNotify}}', hl(at==='notify')).replace('{{clkNotify}}', clk('notify'))
-    .replace('{{cbNew}}', at==='new'?'☑':'□')
-    .replace('{{cbChange}}', at==='change'?'☑':'□')
-    .replace('{{cbNotify}}', at==='notify'?'☑':'□')
-    .replace('{{docDate}}', _bsEsc(_kiVal('ki_docDate')))
-    .replace('{{coAddr}}', _bsEsc(_kiVal('ki_coAddr')))
-    .replace('{{coName}}', _bsEsc(_kiVal('ki_coName')))
-    .replace('{{coTel}}', _bsEsc(_kiVal('ki_coTel')))
-    .replace('{{repTitle}}', _bsEsc(_kiVal('ki_repTitle')))
-    .replace('{{repName}}', _bsEsc(_kiVal('ki_repName')));
+    .replace('{{cbNew}}', at==='new'?'\u2611':'\u25a1')
+    .replace('{{cbChange}}', at==='change'?'\u2611':'\u25a1')
+    .replace('{{cbNotify}}', at==='notify'?'\u2611':'\u25a1')
+    .replace('{{docDate}}', _bsEsc(v.docDate))
+    .replace('{{coAddr}}', _bsEsc(v.coAddr))
+    .replace('{{coName}}', _bsEsc(v.coName))
+    .replace('{{coTel}}', _bsEsc(v.coTel))
+    .replace('{{repTitle}}', _bsEsc(v.repTitle))
+    .replace('{{repName}}', _bsEsc(v.repName));
+}
+function _kiFill(forPrint){
+  return _iniFillTpl({
+    docDate:_kiVal('ki_docDate'), coAddr:_kiVal('ki_coAddr'), coName:_kiVal('ki_coName'),
+    coTel:_kiVal('ki_coTel'), repTitle:_kiVal('ki_repTitle'), repName:_kiVal('ki_repName')
+  }, _kiVal('ki_appType')||'change', !forPrint);
 }
 function renderKokkoInin(){
   var el=document.getElementById('ki_preview');
