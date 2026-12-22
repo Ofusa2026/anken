@@ -11148,6 +11148,7 @@ function _bnavSlotPick(){
   document.body.appendChild(ov);
 }
 var WHATS_NEW = [
+  { version:'ver.20261222.29', date:'2026-12-22', notify:true, part:true, items:['👀 <b>UP書類の確認に「あなたが見る所」が出るようになりました</b>（カンボジアの方・日本の担当）。書類ごとの確認項目のうち、<b>AIが不足を見つけた項目（✕）と、AIが見ていない項目（?）だけ</b>を大きく出します。AIが確認できた項目は下に1行でまとめます。項目には<b>基準</b>（入管・国税庁などの出どころ）も付きます。見る所が無い書類は「あなたが見る所はありません」と緑で出ます / The screen now shows only the points you still need to look at.', 'ℹ️ 項目ごとのAIの判定がたまってから出ます。まだ出ていない書類は、今までどおりの画面です / Items appear once the AI has recorded them.'] },
   { version:'ver.20261222.28', date:'2026-12-22', notify:true, part:false, items:['📝 <b>雇用条件セットが無い案件の［🤖 AI依頼］に、［📝 雇用条件入力をAIに依頼する］を付けました</b>。押印済み・先方作成の1-5・1-6が<b>無い</b>案件は🖋🏢でも進めないので、その場で雇用条件入力（セット作成）をAIに頼めるようにしました。', '🔔 <b>一括の［🤖 AI］で🖋🏢を使うとき、案件ステータスを変えてよいかを聞くようにしました</b>。「サイン書類作成」でない人がいると一覧で出して確認します。［キャンセル］を押すと、その人たちは依頼しません。セットをAIが作る流れは、今までどおり担当の✅のあとにステータスが変わります。'] },
   { version:'ver.20261222.27', date:'2026-12-22', notify:true, part:false, items:['✍ <b>「🗑 催促をやめる」に理由を書いてもらうようにしました</b>。押すと理由の入力が出ます（空では進めません）。例：間違えて送ってしまった／もう案シスに情報が入っている。', '🔔 <b>やめた理由は、次の日の朝7時以降に町田さんの画面にまとめて出ます</b>。中身を見て、おかしいものはその場で「↩ 戻す」で催促の一覧に戻せます。「✅ 確認した」を押すと、その分は次の日から出ません。']},
   { version:'ver.20261222.26', date:'2026-12-22', notify:false, part:false, items:['🔤 <b>電子署名のPDFを作るとき、Saysay の書体が届くまで待つようにしました</b>：パソコンで最初に作ったときだけ、MS明朝など別の書体で出ることがありました。今日からは、どのパソコンでも同じ書体で出ます。'] },
@@ -70617,6 +70618,62 @@ async function _khFbAuto(g, mode, hoNote){
     window._khFbStAt=0;
   }catch(e){ console.warn('[khFb auto]', e); }
 }
+/* ver.20261222.29: 書類ごとの確認項目（doc_checkpoints）とAIの項目ごとの判定（patrol_point_results）。
+   「あなたが見る所」＝AIが ng・unknown にした項目だけ。ok はまとめて1行。データが無い書類は何も出さない。 */
+function _khPpLoad(){
+  if(window._khPpLoading) return; var ids=[];
+  try{ _khUpPendingGroups().forEach(function(g){ g.rows.forEach(function(r){ if(r && r.id) ids.push(String(r.id)); }); }); }catch(e){ return; }
+  ids=ids.slice(0,400); if(!ids.length) return;
+  var have=window._khPp||{}, need=ids.filter(function(i){ return have[i]===undefined; }); if(!need.length) return;
+  if(Date.now()-(window._khPpAt||0)<4000) return;
+  window._khPpLoading=true; window._khPpAt=Date.now(); window._khPp=have;
+  need.forEach(function(i){ have[i]=null; });   // 読みに行った印（二重に読まない）
+  _sb.from('patrol_results').select('id,source_upload_id').in('source_upload_id', need).then(function(r1){
+    var PR=(r1&&!r1.error&&r1.data)||[]; if(!PR.length){ window._khPpLoading=false; return; }
+    var byRes={}; PR.forEach(function(x){ byRes[x.id]=String(x.source_upload_id); });
+    return _sb.from('patrol_point_results').select('patrol_result_id,checkpoint_id,ai_status,ai_note,human_status').in('patrol_result_id', PR.map(function(x){ return x.id; })).then(function(r2){
+      ((r2&&!r2.error&&r2.data)||[]).forEach(function(p){ var u=byRes[p.patrol_result_id]; if(!u) return;
+        (have[u]=have[u]||[]).push({ cid:p.checkpoint_id, ai:p.ai_status, note:p.ai_note, hu:p.human_status }); });
+      window._khPpLoading=false; _khRefresh();
+    });
+  }).catch(function(){ window._khPpLoading=false; });
+  if(!window._ininCp && typeof _ininCpLoad==='function') _ininCpLoad(function(){ _khRefresh(); });
+}
+function _khCpOf(cid){
+  var m=window._khCpMap;
+  if(!m){ m={}; ((window._ininCp&&window._ininCp.docs)||[]).forEach(function(d){ (d.cps||[]).forEach(function(c){ m[c.id]=c; }); }); if(Object.keys(m).length) window._khCpMap=m; }
+  return m[cid]||null;
+}
+function _khPpHtml(r){
+  var L=(window._khPp||{})[String(r.id)]; if(!L || !L.length) return '';
+  var need=[], okN=0, okL=[];
+  L.forEach(function(p){
+    var c=_khCpOf(p.cid); if(!c) return;
+    if(p.ai==='ok'){ okN++; if(okL.length<8) okL.push(c.point); return; }
+    if(p.ai==='na') return;
+    need.push({ c:c, ng:(p.ai==='ng'), note:p.note||'' });
+  });
+  if(!need.length && !okN) return '';
+  var h='<div style="margin-top:5px;">';
+  if(need.length){
+    h+='<div style="font-size:11.5px;font-weight:800;color:#0f172a;margin-bottom:3px;">👀 あなたが見る所 / You check　<span style="color:#b91c1c;">'+need.length+'個</span></div>';
+    need.forEach(function(x){
+      var col=x.ng?'#991b1b':'#9a3412', bg=x.ng?'#fef2f2':'#fff7ed', bd=x.ng?'#fca5a5':'#fdba74';
+      h+='<div style="display:flex;align-items:flex-start;gap:7px;border:1.5px solid '+bd+';background:'+bg+';border-radius:8px;padding:5px 9px;margin-bottom:4px;">'
+        +'<span style="flex:none;width:18px;height:18px;border-radius:99px;background:'+col+';color:#fff;font-weight:800;font-size:11px;display:flex;align-items:center;justify-content:center;">'+(x.ng?'✕':'?')+'</span>'
+        +'<span style="flex:1 1 auto;line-height:1.5;"><b style="font-size:12px;color:#0f172a;">'+_khEsc(x.c.point||'')+'</b>'
+        +(x.c.point_en?'<span style="color:#64748b;font-size:10.5px;margin-left:6px;">'+_khEsc(x.c.point_en)+'</span>':'')
+        +(x.note?'<span style="display:block;color:'+col+';font-size:11px;font-weight:700;">AI：'+_khEsc(String(x.note).slice(0,120))+'</span>':'')
+        +(x.c.basis?('<span style="display:block;color:#64748b;font-size:10.5px;">基準：'+_khEsc(String(x.c.basis).slice(0,90))+(x.c.basis_url?(' <a href="'+_khEsc(x.c.basis_url)+'" target="_blank" rel="noopener" style="color:#1d4ed8;">出どころ</a>'):'')+'</span>'):'')
+        +'</span>'
+        +'<span style="flex:none;font-size:10px;font-weight:800;color:'+col+';white-space:nowrap;">'+(x.ng?'AIが見つけた不足':'AIが見ていない')+'</span></div>';
+    });
+  } else {
+    h+='<div style="border:1.5px solid #bbf7d0;background:#f0fdf4;border-radius:8px;padding:5px 9px;font-size:11.5px;font-weight:800;color:#166534;">👀 あなたが見る所はありません / Nothing left to check</div>';
+  }
+  if(okN) h+='<div style="font-size:10.5px;color:#64748b;margin-top:2px;">✓ AIが確認済み：'+_khEsc(okL.join('・'))+(okN>okL.length?(' ほか'+(okN-okL.length)+'項目'):'')+'（'+okN+'項目）</div>';
+  return h+'</div>';
+}
 function _khFbHtml(g){
   var rows=g.rows.filter(function(r){ return _khFlowRow(r); }); if(!rows.length) return '';
   var fb=window._khFb||{}, ed=window._khFbEdit||{};
@@ -70627,7 +70684,7 @@ function _khFbHtml(g){
     var col=a==='ok'?'#6d28d9':(a==='ng'?'#c2410c':(a?'#b45309':'#64748b')), bg=a==='ok'?'#faf5ff':(a==='ng'?'#fff7ed':(a?'#fffbeb':'#f8fafc'));
     var aiLbl=_khAiLbl(r, true), note=_khFbAiNote(r);
     h+='<div style="padding:6px 9px;border-top:1px solid #eef2f7;background:'+bg+';font-size:11.5px;line-height:1.55;">';
-    h+='<div><b style="color:#0f172a;">📄 '+_khEsc(r.doc_label||r.file_names||'書類')+'</b>'+_khDocViewBtn(r, true)+'</div><div>🤖 <b>AIの判定 AI：</b><span style="color:'+col+';font-weight:800;">'+aiLbl+'</span>'+(note?'<span style="color:#475569;">：'+_khEsc(note.slice(0,180))+'</span>':'')+'</div><div style="margin-top:2px;">🇰🇭 <b>あなたの判定 Your answer：</b>'+(ex?((_khFbIsOk(r)?'<span style="color:#15803d;font-weight:800;">✅ 問題なし No problem</span>':'<span style="color:#dc2626;font-weight:800;">❌ 問題あり Problem</span>')+((a==='ok'||a==='ng')?(((a==='ok')===_khFbIsOk(r))?' <span style="color:#64748b;">（AIと同じ Same as AI）</span>':' <span style="color:#b45309;font-weight:800;">（⚠ AIとちがう Different from AI）</span>'):'')):'<span style="color:#b45309;font-weight:700;">まだ / Not yet</span>')+'</div>';
+    h+='<div><b style="color:#0f172a;">📄 '+_khEsc(r.doc_label||r.file_names||'書類')+'</b>'+_khDocViewBtn(r, true)+'</div><div>🤖 <b>AIの判定 AI：</b><span style="color:'+col+';font-weight:800;">'+aiLbl+'</span>'+(note?'<span style="color:#475569;">：'+_khEsc(note.slice(0,180))+'</span>':'')+'</div>'+_khPpHtml(r)+'<div style="margin-top:2px;">🇰🇭 <b>あなたの判定 Your answer：</b>'+(ex?((_khFbIsOk(r)?'<span style="color:#15803d;font-weight:800;">✅ 問題なし No problem</span>':'<span style="color:#dc2626;font-weight:800;">❌ 問題あり Problem</span>')+((a==='ok'||a==='ng')?(((a==='ok')===_khFbIsOk(r))?' <span style="color:#64748b;">（AIと同じ Same as AI）</span>':' <span style="color:#b45309;font-weight:800;">（⚠ AIとちがう Different from AI）</span>'):'')):'<span style="color:#b45309;font-weight:700;">まだ / Not yet</span>')+'</div>';
     var opts=[['ok','✅ 問題なし No problem','#16a34a'],['ng','❌ 問題あり Problem','#dc2626']];
     h+='<div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:4px;">';
     opts.forEach(function(o){ var on=(ex&&ed.id!==id)?(_khFbIsOk(r)===(o[0]==='ok')):(ed.id===id && ((ed.v==='ai_wrong')===(o[0]==='ok'))); if(ed.id===id && ed.v==='yes') on=((a==='ng')===(o[0]==='ng')); h+='<button onclick="_khFbPick(\''+_khEsc(id)+'\',\''+o[0]+'\')" style="font-size:12px;font-weight:800;padding:5px 14px;border-radius:7px;cursor:pointer;border:1.5px solid '+o[2]+';background:'+(on?o[2]:'#fff')+';color:'+(on?'#fff':o[2])+';">'+(on?'● ':'')+o[1]+'</button>'; });
@@ -70854,6 +70911,7 @@ function _khUpScope(label){
   return '写り（読める）・種類（書類名と中身が合う）'+(exp?'・期限（切れていない）':'');
 }
 function _khRenderUp(el){
+  try{ _khPpLoad(); }catch(e){window.__ofErr&&__ofErr(e)}   // ver.20261222.29
   if(typeof window._patrolByCase==='undefined' && typeof _patrolLoadCache==='function' && !window._khPatrolLoading){ window._khPatrolLoading=true; _patrolLoadCache(function(){ window._khPatrolLoading=false; if(_khIsNew() && (window._docsTab||'')==='upload_check') _khRender(); }); }
   try{ if(typeof _augmentUploadList==='function') _augmentUploadList(); }catch(e){window.__ofErr&&__ofErr(e)}
   _khUpExpire(); _khUpDoneLoad(false); _khAiOkLoad(false); _khFbLoad(); _khFbStatsLoad(); _khUpAssignRun(false); _khOffLoad(false);
