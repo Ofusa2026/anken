@@ -7518,7 +7518,7 @@ try{
   window.addEventListener('unhandledrejection', function(ev){ __ofErr(ev && ev.reason, 'promise'); });
 }catch(_){}
 // ===== /エラー記録 =====
-var OFUSA_VERSION = 'ver.20261223.16';
+var OFUSA_VERSION = 'ver.20261223.17';
 // ver.20261221.19: AI（Anthropic）の鍵をブラウザに置かない（セキュリティ診断 中-30）。
 //   ブラウザから api.anthropic.com/v1/messages を呼ぶ所は、ここで中継（Edge Function anken-ai-proxy）に送り替える。
 //   鍵はサーバーにだけあり、ログインした職員のトークンで呼ぶ。本文・返事の形は今までと同じなので、各機能はそのまま動く。
@@ -11148,6 +11148,7 @@ function _bnavSlotPick(){
   document.body.appendChild(ov);
 }
 var WHATS_NEW = [
+  { version:'ver.20261223.17', date:'2026-12-23', notify:true, part:false, items:['⚠️ <b>「UP書類の引継ぎ」の画面で、前と同じように案内を送れるようにしました</b>。カンボジアの方が確認中の書類も、AIの判定を見たうえで<b>［📨 案内をする（文面を作って送る）］</b>か<b>［✅ 問題なし］</b>を選べます。案内をするを押すと、再提出・未提出をまとめた文面を作る画面が開き、そのまま送れます（依頼日も今日に更新されます）。','👁 <b>プレビューでも見られます</b>：引継ぎの画面の［👁 書類を見る］（［📨 案内をする］のとなり）を押すと、前と同じプレビューが開き、<b>上にAIの判定・カンボジアの状況と［📨 案内をする］［✅ 問題なし］</b>が出ます。書類を見ながら、前と同じように担当✓・差戻しもできます。'] },
   { version:'ver.20261223.13', date:'2026-12-23', notify:true, part:true, items:['🔄 ［1件ずつ確認］の書類の上に<b>［🔄 回転］</b>を付けました。横になっている書類（税の書類など）を、<b>確認の画面を閉じずにその場で回せます</b>。⟲で左に90度、⟳で右に90度、［もどす］で0度。何度まわっているかは数字で出ます。画面を閉じるまでは、次の人に進んでも同じ向きのままです。'] },
   { version:'ver.20261223.15', date:'2026-12-23', notify:true, part:true, items:['📅 「🔍 1-6確認」「🔍 スキャン確認」の一番左に、<b>いつも日付を出す</b>ようにしました（「12/23 10:46」）。今日のものも日付が出ます。'] },
   { version:'ver.20261223.14', date:'2026-12-23', notify:true, part:true, items:['↕ 「🔍 1-6確認」「🔍 スキャン確認」の並びを<b>古いものから</b>にしました。AIが作ったのが早いものが上に来ます。上から順に確認していけば、待たせているものから片づきます。'] },
@@ -71862,6 +71863,25 @@ function _khOpenUpTab(kind){
 }
 
 // ===== 日本の担当者側：引継ぎの印・対応済み・Realtime =====
+// ver.20261223.15: プレビューモードの上に、その人（会社）の引継ぎ（AIの判定・カンボジアの状況・案内をする／問題なし）を出す
+function _khPvHoStrip(ctx){
+  if(!ctx || !ctx.id || typeof _khHoOpenRows!=='function') return '';
+  var co=(ctx.scope==='co');
+  var rows=_khHoOpenRows().filter(function(r){ return co?(r.company_id===ctx.id && !r.case_id):(r.case_id===ctx.id); });
+  if(!rows.length) return '';
+  return '<div id="_khPvHo" style="flex-shrink:0;max-height:34vh;overflow:auto;background:#fff7ed;border-bottom:2px solid #fb923c;padding:6px 16px 10px;">'
+    +'<div style="font-size:12.5px;font-weight:800;color:#9a3412;">⚠️ UP書類の引継ぎ（'+rows.length+'件）　書類を見ながら選べます</div>'+_khHoBadgeHtml(rows,{act:true})+'</div>';
+}
+function _khPvHoRefresh(){ var el=document.getElementById('_khPvHo'); if(!el) return; var ov=document.getElementById('docsPreviewOverlay'); if(!ov || ov.style.display==='none') return; var h=_khPvHoStrip(window._pvCtx||{}); if(h) el.outerHTML=h; else el.remove(); }
+// 引継ぎの画面の［👁 書類を見る］：一覧用のプレビュー情報がないときは、引継ぎの書類からプレビューを開く
+function _khHoPvOpen(gkey){
+  var g=_khUpGroupsOf(_khHoMine()).filter(function(x){ return x.key===gkey; })[0]; if(!g) return;
+  var pv=_khUpPvKey(g); if(pv && (window._upPvCache||{})[pv]){ _openUploadPreviewMode(pv); return; }
+  var items=g.rows.filter(function(r){ return r.drive_url; }).map(function(r){ return {url:r.drive_url, label:r.doc_label||r.file_names||'書類', docName:_khUpDocName(r)||r.doc_label||'', fileNames:r.file_names||''}; });
+  if(!items.length){ showToast('⚠️ 見られる書類がありません'); return; }
+  var isCo=(g.kind==='company');
+  openDocsPreviewMode(_khUpNameOf(g), items, {scope:isCo?'co':'person', id:isCo?g.coId:g.caseId});
+}
 function _khHoOpenRows(){ return (window._uploadNotifyList||(typeof _uploadNotifyList!=='undefined'?_uploadNotifyList:[])||[]).filter(function(r){ return _upKindOf(r) && r.handoff_at && !r.handoff_done_at && !r.confirmed_at; }); }
 function _khHoMine(){
   var me=_khMe(); if(!me) return [];
@@ -71887,7 +71907,21 @@ function _khJudgeHtml(rows){
       +'<div>🇰🇭 <b style="color:#15803d;">カンボジアの判定</b>　'+k+(kn?(' <span style="color:#1f2937;font-weight:700;">'+_khEsc(kn.slice(0,200))+'</span>'):'')+(who?(' <span style="color:#94a3b8;font-size:10.5px;">（'+_khEsc(who)+'）</span>'):'')+'</div></div>';
   }).join('');
 }
-function _khHoBadgeHtml(rows){   // UP書類一覧のカード用
+function _khHoBadgeHtml(rows, opt){   // UP書類一覧のカード用
+  if(opt && opt.act){   // ver.20261223.15: 引継ぎの画面（日本側）は、カンボジアの方が確認中でも前と同じように案内を送れる
+    var ah=(rows||[]).filter(function(r){ return r.handoff_at && !r.handoff_done_at; }); if(!ah.length) ah=(rows||[]);
+    if(!ah.length) return '';
+    var aid=ah.map(function(r){ return r.id; }).join(',');
+    var abt=function(js, bg, t){ return '<button onclick="event.stopPropagation();'+js+'" style="margin:6px 6px 0 0;font-size:12.5px;font-weight:800;padding:6px 16px;border-radius:7px;border:1px solid '+bg+';background:'+bg+';color:#fff;cursor:pointer;">'+t+'</button>'; };
+    var aw=ah.some(function(r){ return typeof _upKhWaiting==='function' && _upKhWaiting(r); });
+    return '<div style="margin-top:5px;padding:6px 9px;background:#fff7ed;border:1.5px solid #fb923c;border-radius:7px;font-size:11.5px;color:#9a3412;line-height:1.6;">⚠️ <b>不備がありそうな書類</b>'+(ah[0].handoff_by?('（'+_khEsc(ah[0].handoff_by)+'）'):'')+_khJudgeHtml(ah)
+      +(aw?'<div style="font-size:10.5px;color:#64748b;">※カンボジアの方の確認を待たずに送れます（送るとカンボジアの方の確認は終わります）</div>':'')
+      +'<span style="font-weight:800;color:#334155;">書類を見て、どちらかを選んでください</span><br>'
+      +(opt.pv?abt('_khHoPvOpen(\''+_khEsc(opt.pv)+'\')','#2563eb','👁 書類を見る'):'')
+      +abt('_khAiMailOpen(\''+_khEsc(aid)+'\')','#ea580c','📨 案内をする（文面を作って送る）')
+      +abt((ah[0].case_id?'_khAiMailOpen(\''+_khEsc(aid)+'\',true)':'_khJpOverturn(\''+_khEsc(aid)+'\')'),'#16a34a','✅ 問題なし')
+      +'</div>';
+  }
   var wt=(rows||[]).filter(function(r){ return typeof _upKhWaiting==='function' && _upKhWaiting(r); });
   if(wt.length && wt.length===(rows||[]).length){   // ver.20261222.08: 確認待ちの一覧（見るだけ）でも、AIの判定とカンボジアの状況を見られる
     return '<details style="margin-top:5px;"><summary class="_upDocSummary" style="cursor:pointer;font-size:11px;color:#6d28d9;font-weight:800;">🤖 AIの判定と 🇰🇭 カンボジアの状況（'+wt.length+'件）</summary>'+_khJudgeHtml(wt)+'</details>';
@@ -72022,6 +72056,7 @@ async function _khThxSkip(cid){
   if(await _khThxMark(cid, '')){ showToast('✓ お礼を送らずに終わりました'); _khJpRefresh(); }
 }
 function _khJpRefresh(){
+  try{ _khPvHoRefresh(); }catch(e){window.__ofErr&&__ofErr(e)}
   try{ updateUploadNotifyBadge(); }catch(e){window.__ofErr&&__ofErr(e)}
   if(document.getElementById('uploadNotifyModal')) try{ showUploadNotifyModal(window._uploadModalKind||'person'); }catch(e){window.__ofErr&&__ofErr(e)}
   try{ if(typeof _upDueRefresh==='function') _upDueRefresh(); }catch(e){window.__ofErr&&__ofErr(e)}
@@ -72128,9 +72163,9 @@ function _khHoListOpen(){
   list.forEach(function(g){
     var r=g.rows[0]||{}; var pv=_khUpPvKey(g);
     h+='<div style="padding:10px 16px;border-bottom:1px solid #f1f5f9;"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><span style="font-weight:800;color:#0f172a;">'+_khEsc(_khUpNameOf(g))+'</span><span style="font-size:11px;color:#64748b;">'+g.rows.length+'件</span>'
-      +'<span style="margin-left:auto;display:flex;gap:5px;">'+(pv?('<button onclick="_openUploadPreviewMode(\''+pv+'\')" class="kh-sbtn">👁 書類を見る</button>'):'')
+      +'<span style="margin-left:auto;display:flex;gap:5px;">'
       +(g.kind==='company'?('<button onclick="_upOpenCompany(\''+_khEsc(g.coId)+'\')" class="kh-sbtn">🏢 所属機関</button>'):('<button onclick="openCase(\''+_khEsc(g.caseId)+'\')" class="kh-sbtn">📂 案件</button>'))+'</span></div>'
-      +_khHoBadgeHtml(g.rows)+'</div>';
+      +_khHoBadgeHtml(g.rows,{act:true,pv:g.key})+'</div>';
   });
   m.innerHTML=h+'</div><div style="padding:10px 16px;text-align:right;border-top:1px solid #e5e7eb;"><button onclick="document.getElementById(\'_khHoModal\').remove()" class="kh-sbtn">閉じる</button></div></div>';
   document.body.appendChild(m);
@@ -123755,6 +123790,7 @@ function openDocsPreviewMode(title, items, ctx){
   h+='<button onclick="closeDocsPreviewMode()" style="background:#ef4444;color:white;border:none;border-radius:8px;padding:7px 16px;font-size:13px;font-weight:700;cursor:pointer;">✕ 閉じる</button>';
   h+='</div>';
   h+='</div>';
+  try{ if(typeof _khPvHoStrip==='function') h+=_khPvHoStrip(ctx); }catch(e){window.__ofErr&&__ofErr(e)}   // ver.20261223.15: 引継ぎの書類は、プレビューでも［案内をする］［問題なし］
   h+='<div class="pvBody" style="flex:1;min-height:0;display:flex;">';   // ver.20261007.28: 左＝一覧／右＝1件を大きく
   h+='<div class="pvGrid" style="flex:1;min-height:0;overflow:auto;padding:14px;display:grid;grid-template-columns:repeat(auto-fill,minmax(440px,1fr));gap:14px;align-content:start;">';
   window._pvItems = items; window._pvCtx = ctx;   // ver.20260929.14: 書類名の付け直し後にカードを更新するため
