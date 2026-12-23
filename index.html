@@ -70009,13 +70009,11 @@ function _khAiCkFold(ti){   // ver.20261222.07: 確認のフォルダ（作成�
   if(open && All.length) h+=_khAiCkRows(ti, true);
   return h+'</div>';
 }
-function _khAiCkRows(ti, inFold){
-  var All=_khAiRevOf(ti); if(!All.length || (!inFold && !_khIsOpen('khck', String(ti), true))) return '';
-  var all=_khAiAllOn(ti), L=all?All:All.filter(_khAiMine), rest=All.length-All.filter(_khAiMine).length;
-  var E=_khEsc, h='<div class="kh-rows" style="background:#f0fdfa;"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px;font-weight:800;color:#115e59;padding:2px 2px 6px;"><span>'+(all?'班のぶん':'自分のぶん')+'。確認して、日本の担当に回してください　Check what AI made</span>'
-    +(rest?'<a href="javascript:void(0)" onclick="event.stopPropagation();_khToggleOpen(\'khckall\',\''+ti+'\',false)" style="margin-left:auto;font-weight:700;color:#1d4ed8;">'+(all?'自分のぶんだけ見る':'班のぶんをすべて見る（ほかの人 '+rest+'件）')+'</a>':'')+'</div>';
-  if(!L.length) h+='<div style="font-size:12px;color:#475569;padding:4px 2px 8px;">自分のぶんはありません</div>';
-  L.forEach(function(r){
+// ver.20261223.33: 1-6確認・スキャン確認は「案件（会社＋案件名）ごと」にまとめて出す。同じ案件は同じ担当に寄る（DB側 ai_kh_assign／ai_kh_regroup）
+function _khAiGkey(cid){ var c=_khAiCase(cid)||{}; return String(c.company_id||c.company||cid)+'|'+String(c.name||cid); }
+function _khAiGid(k){ var h=0; for(var i=0;i<k.length;i++){ h=((h<<5)-h+k.charCodeAt(i))|0; } return 'g'+(h>>>0).toString(36); }
+function _khAiRowHtml(r){   // ver.20261223.33: 1人ぶんの行（グループの中でも使う）
+  var E=_khEsc, h='';
     var c=_khAiCase(r.case_id), n=_khAiName(r.case_id), id=String(r.id), open=(window._khOpenRow==='khai_'+id);   // ver.20261223.13: 申請期限（📅）の列はなくした。一番左はAIが作り終えた時刻
     var nw=(Date.now()-Date.parse(r.created_at||0))<3*3600000;
     h+='<div class="kh-row'+(open?' open':'')+'" onclick="_khToggleRow(\'khai_'+id+'\')" style="display:grid;grid-template-columns:88px minmax(0,2fr) 150px;gap:10px;align-items:center;padding:8px 10px;border:1.5px solid '+(open?'#0f766e':'#99f6e4')+';border-radius:'+(open?'8px 8px 0 0':'8px')+';background:#fff;font-size:11.5px;cursor:pointer;margin-bottom:'+(open?'0':'6px')+';">'
@@ -70034,8 +70032,53 @@ function _khAiCkRows(ti, inFold){
         +'<button id="khAiSend_'+E(id)+'" onclick="event.stopPropagation();_khAiSend(\''+E(id)+'\')" style="margin-left:auto;font-size:13px;font-weight:800;padding:8px 18px;border:0;border-radius:7px;background:#1d4ed8;color:#fff;cursor:pointer;">📨 日本の担当に確認依頼</button></div>'
         +'<div style="font-size:11px;color:#64748b;">押すと、日本の担当（'+E(c.staff||'案件の担当')+'）の確認事項と案件モーダルに、AIのメモと並んで出ます。AIに直しを頼むかは担当が決めます</div></div>';
     }
+  return h;
+}
+function _khAiCkRows(ti, inFold){
+  var All=_khAiRevOf(ti); if(!All.length || (!inFold && !_khIsOpen('khck', String(ti), true))) return '';
+  var all=_khAiAllOn(ti), L=all?All:All.filter(_khAiMine), rest=All.length-All.filter(_khAiMine).length;
+  var E=_khEsc, h='<div class="kh-rows" style="background:#f0fdfa;"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px;font-weight:800;color:#115e59;padding:2px 2px 6px;"><span>'+(all?'班のぶん':'自分のぶん')+'。確認して、日本の担当に回してください　Check what AI made</span>'
+    +(rest?'<a href="javascript:void(0)" onclick="event.stopPropagation();_khToggleOpen(\'khckall\',\''+ti+'\',false)" style="margin-left:auto;font-weight:700;color:#1d4ed8;">'+(all?'自分のぶんだけ見る':'班のぶんをすべて見る（ほかの人 '+rest+'件）')+'</a>':'')+'</div>';
+  if(!L.length) h+='<div style="font-size:12px;color:#475569;padding:4px 2px 8px;">自分のぶんはありません</div>';
+  var G=[], M={};   // 案件（会社＋案件名）ごとにまとめる。出てきた順
+  L.forEach(function(r){ var k=_khAiGkey(r.case_id); if(!M[k]){ M[k]={ key:k, rows:[] }; G.push(M[k]); } M[k].rows.push(r); });
+  window._khAiGrp=window._khAiGrp||{};
+  G.forEach(function(g){
+    if(g.rows.length<2){ h+=_khAiRowHtml(g.rows[0]); return; }   // 1名の案件は今までどおり1行
+    var gid=_khAiGid(g.key); window._khAiGrp[gid]=g.rows.map(function(r){ return String(r.id); });
+    var c=_khAiCase(g.rows[0].case_id)||{}, cs=String(c.name||''), co=String(c.company||''), open=_khIsOpen('khgrp', gid, true);
+    var ppl=[]; g.rows.forEach(function(r){ if(r.assignee && !ppl.some(function(x){ return _khSame(x,r.assignee); })) ppl.push(r.assignee); });
+    var nw=g.rows.filter(function(r){ return (Date.now()-Date.parse(r.created_at||0))<3*3600000; }).length;
+    h+='<div style="border:1.5px solid #5eead4;border-radius:10px;background:#fff;margin-bottom:8px;overflow:hidden;">'
+      +'<div onclick="_khToggleOpen(\'khgrp\',\''+gid+'\',true)" title="同じ案件のまとまり。開くと1人ずつ確認できます" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;background:#ecfdf5;cursor:pointer;">'
+      +'<span style="color:#94a3b8;font-size:11px;">'+(open?'▾':'▸')+'</span>'
+      +'<span style="font-size:12.5px;font-weight:800;color:#0f2040;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">'+E(co||cs)+'</span>'
+      +'<span class="kh-chip" style="background:#99f6e4;color:#134e4a;">'+g.rows.length+'名</span>'
+      +(nw?'<span class="kh-chip" style="background:#fde047;color:#713f12;">NEW '+nw+'</span>':'')
+      +'<span style="display:inline-flex;gap:2px;margin-left:auto;">'+ppl.slice(0,4).map(function(x){ return _khCircle(x,{ size:22, title:'担当：'+x }); }).join('')+'</span>'
+      +'<button id="khAiGrp_'+gid+'" onclick="event.stopPropagation();_khAiSendGroup(\''+gid+'\')" title="この案件の'+g.rows.length+'名をまとめて日本の担当に回します" style="font-size:12px;font-weight:800;padding:6px 14px;border:0;border-radius:7px;background:#1d4ed8;color:#fff;cursor:pointer;white-space:nowrap;">📨 まとめて確認（'+g.rows.length+'名）</button>'
+      +'</div>'
+      +'<div style="font-size:11px;color:#475569;padding:0 10px 6px 26px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">'+E(cs)+'</div>';
+    if(open){ h+='<div style="padding:2px 8px 0;">'; g.rows.forEach(function(r){ h+=_khAiRowHtml(r); }); h+='</div>'; }
+    h+='</div>';
   });
   return h+'</div>';
+}
+async function _khAiSendGroup(gid){   // ver.20261223.33: 案件まるごと（複数名）を1回で日本の担当へ
+  var ids=(((window._khAiGrp)||{})[gid]||[]).slice(); if(!ids.length) return;
+  if(!confirm(ids.length+'名をまとめて日本の担当に確認依頼します。よろしいですか？\nSend all '+ids.length+' to the Japan staff?')) return;
+  var b=document.getElementById('khAiGrp_'+gid); if(b){ if(b.disabled) return; b.disabled=true; b.textContent='送っています…'; }
+  window._khAiCm=window._khAiCm||{};
+  var items=[]; ids.forEach(function(id){ var t=String(window._khAiCm[id]||'').trim(); if(t) items.push({ id:id, item:t.slice(0,1000) }); });
+  try{
+    var r=await _sb.rpc('ai_kh_complete', { p_ids:ids, p_by:_khMe(), p_items:items });
+    if(r && r.error) throw r.error;
+    var d=(r && r.data)||{}; if(d.ok===false) throw new Error(d.msg||'送れませんでした');
+    ids.forEach(function(id){ delete window._khAiCm[id]; }); window._khOpenRow='';
+    showToast('📨 '+ids.length+'名を日本の担当に確認依頼しました'+(items.length?'（メモ '+items.length+'件）':''));
+    try{ if(typeof loadDocTasksFromSupabase==='function') loadDocTasksFromSupabase(); }catch(e){}
+    await _khAiLoad(true);
+  }catch(e){ console.warn('[khAi sendGroup]', e); showToast('⚠ 送れませんでした：'+String((e&&e.message)||e)); if(b){ b.disabled=false; b.textContent='📨 まとめて確認（'+ids.length+'名）'; } }
 }
 async function _khAiSend(id){
   var b=document.getElementById('khAiSend_'+id); if(b){ if(b.disabled) return; b.disabled=true; b.textContent='送っています…'; }
