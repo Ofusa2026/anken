@@ -7518,7 +7518,7 @@ try{
   window.addEventListener('unhandledrejection', function(ev){ __ofErr(ev && ev.reason, 'promise'); });
 }catch(_){}
 // ===== /エラー記録 =====
-var OFUSA_VERSION = 'ver.20261223.34';
+var OFUSA_VERSION = 'ver.20261223.35';
 // ver.20261221.19: AI（Anthropic）の鍵をブラウザに置かない（セキュリティ診断 中-30）。
 //   ブラウザから api.anthropic.com/v1/messages を呼ぶ所は、ここで中継（Edge Function anken-ai-proxy）に送り替える。
 //   鍵はサーバーにだけあり、ログインした職員のトークンで呼ぶ。本文・返事の形は今までと同じなので、各機能はそのまま動く。
@@ -11148,6 +11148,7 @@ function _bnavSlotPick(){
   document.body.appendChild(ov);
 }
 var WHATS_NEW = [
+  { version:'ver.20261223.35', date:'2026-12-23', notify:true, part:false, items:['📨 書類チェックの案内文（出し直し・まだ届いていない書類・お礼）に、<b>申請人の名前</b>が入るようにしました。送り先は案件のグループなので、<b>だれの書類かひと目で分かります</b>。AIが入れ忘れても、名乗りのすぐあとに自動で入ります（例：「AYE NANDARさんの書類についてです。」）。所属機関あての文にも入ります'] },
   { version:'ver.20261223.33', date:'2026-12-23', notify:true, part:false, items:['📷 ［📷 そろった・スキャン］の<b>スキャン作成中</b>で、<b>［✓ 見た（消す）］</b>を押すと、その案件は自分の一覧と数字から消えます。消したものは［見たものも出す］で見られ、［↩ もどす］で戻せます（このパソコンに覚えます）'] },
   { version:'ver.20261223.32', date:'2026-12-23', notify:true, part:false, items:['📷 上のバーの［🙏 お礼］を<b>［📷 そろった・スキャン］</b>にしました。開くと上で<b>［📷 スキャン作成中］［✅ 書類そろった］</b>を切りかえられます','📷 スキャン作成中：スキャン作成が「依頼／着手中／確認待ち」のどれか、だれがやっているかが1行で見えます（全員分も見られます）。自動で進んだ案件には🆕','✅ 書類そろった：<b>「✍️ サインがない」「🔖 押印がない」「🏢 所属機関の書類まち」</b>などのしるしで、なぜ進まないかが見えます。紙で確認できていれば［📷 スキャン依頼］'] },
   { version:'ver.20261223.29', date:'2026-12-23', notify:true, part:false, items:['📷 <b>書類・サイン・押印がそろったら、自動で「スキャン書類作成」に進み、📷 スキャン作成を依頼</b>するようにしました。ステータスを変え忘れていても、中身（書類のチェック・電子サイン・AIが見た押印）で見ます','✅ 書類はそろったのに<b>サイン・押印が確認できない案件は、理由が出ます</b>（上のバーの［📷 そろった・スキャン］の中）。紙で確認できていれば［📷 スキャン作成をタスク依頼］で進められます','📝 案件の履歴に「書類・サイン・押印がそろったので自動で進めました」と残ります','ℹ 技人国・家族滞在はサイン・押印を見ずに進みます。受入経験「有」の案件は所属機関の書類を見ません'] },
@@ -71891,6 +71892,22 @@ function _khAmAllDone(A){   // この案件の書類が全部そろって、全�
   if(!cid || (A.miss||[]).length) return false;
   return !((window._uploadNotifyList||[]).concat(window._khAiOkRows||[])).some(function(r){ return r && r.case_id===cid && ids.indexOf(String(r.id))<0 && (_upKhWaiting(r) || (!r.confirmed_at && !r.handoff_done_at)); });
 }
+// ver.20261223.35: 送り先は案件のグループなので、だれの書類かわかるように申請人の名前を必ず入れる
+function _khAmName(A){
+  var r=_khRowsByIds(A.ids), c=(typeof cData!=='undefined'?cData:[]).find(function(x){ return r[0] && x.id===r[0].case_id; });
+  return String((c && c.applicant) || '').trim();
+}
+function _khAmWithName(A, s){
+  var nm=_khAmName(A), t=String(s||'');
+  if(!nm || t.indexOf(nm)>=0 || /^作れませんでした/.test(t)) return t;
+  var line=(A.to==='co') ? (nm+' さんの書類についてのご連絡です。') : (nm+' さんの書類についてです。');
+  var L=t.split('\n'), i=0;
+  while(i<L.length && !String(L[i]).trim()) i++;   // 最初の行＝名乗り・宛名
+  if(A.to==='co') for(var k=i;k<L.length && k<i+8;k++){ if(/大房行政書士法人です|お世話になっ/.test(L[k])) i=k; }   // 会社あてはあいさつの後ろに入れる
+  if(i>=L.length) return line+'\n\n'+t;
+  L.splice(i+1, 0, '', line);
+  return L.join('\n');
+}
 function _khAmThanksText(A){
   var all=_khAmAllDone(A), L=_khAmRows(A,'ok').map(function(r){ return '■ '+(r.doc_label||r.file_names||'書類'); }).join('\n');
   if(A.to==='co'){
@@ -71901,7 +71918,7 @@ function _khAmThanksText(A){
 }
 function _khAmSync(){   // 選び直したら、メモと送る文を作り直す（前の文が残ったまま送られないように）
   var A=window._khAiMail; if(!A || !A.resub) return;
-  A.gen=(A.gen||0)+1; A.busy=false; A.mat=_khAiMailMat(A); A.out=_khAmThanks(A)?_khAmThanksText(A):'';
+  A.gen=(A.gen||0)+1; A.busy=false; A.mat=_khAiMailMat(A); A.out=_khAmThanks(A)?_khAmWithName(A,_khAmThanksText(A)):'';
 }
 function _khAmDec(id, k){ var A=window._khAiMail; if(!A || A.sending) return; A.dec=A.dec||{}; A.dec[id]=k; _khAmSync(); _khAiMailPaint(); }
 function _khAmTo(k){ var A=window._khAiMail; if(!A || A.sending || A.to===k) return; A.to=k; if(A.resub) _khAmSync(); _khAiMailPaint(); }
@@ -71933,8 +71950,8 @@ async function _khAiMailRun(){
   var greet = (typeof _coMailGreeting==='function') ? _coMailGreeting() : 'いつもお世話になっております。\n大房行政書士法人です。';
   var sign = (typeof _coMailSign==='function') ? _coMailSign() : '大房行政書士法人';
   var sys = 'あなたは行政書士法人の事務担当です。特定技能の申請のために'+((A.resub && !_khAmRows(A,'re').length)?'まだ届いていない書類の提出をお願いする文を書きます。':'アップロードしてもらった書類に不備があったので、出し直しをお願いする文を書きます。')+'\n'
-    + (co ? '相手は所属機関（受け入れ企業）のご担当者です。ていねいなビジネスメールの文で、相手は「貴社」と呼びます。最初に「ご担当者様」と、あいさつ「' + greet.replace(/\n/g,' ') + '」を入れ、最後に「' + sign.replace(/\n/g,' ') + '」で終えます。'
-          : '相手は外国人の申請人です。やさしい日本語（短い文・むずかしい漢字を使わない）で書きます。申請人の名前は入れません。「お疲れさまです」は使いません。最初は「大房行政書士法人です。」、最後は「大房行政書士法人」。')
+    + (co ? '相手は所属機関（受け入れ企業）のご担当者です。ていねいなビジネスメールの文で、相手は「貴社」と呼びます。最初に「ご担当者様」と、あいさつ「' + greet.replace(/\n/g,' ') + '」を入れ、そのあとに素材の「申請人：」の名前を書いて、だれの書類か分かるようにし、最後に「' + sign.replace(/\n/g,' ') + '」で終えます。'
+          : '相手は外国人の申請人です。やさしい日本語（短い文・むずかしい漢字を使わない）で書きます。送り先は何人もいるグループなので、だれの書類か分かるように、名乗りのすぐあとに素材の「申請人：」の名前をそのまま書きます（例：「AYE NANDARさんの書類についてです。」）。「お疲れさまです」は使いません。最初は「大房行政書士法人です。」、最後は「大房行政書士法人」。')
     + (co ? '\n・「提出してください」「ご提出ください」「添付してください」は使わず、「ご共有お願いします」の形にする。' : '')
     + '\n・謝る結び（「もう出している場合はすみません」など）は入れない。結びは「わからないことがあれば連絡してください」の形にする。'
     + '\n・素材に【再提出】と【未提出】があるときは、「出し直してほしい書類」と「まだ届いていない書類」の2つに分けて書く。【アップロードURL】があれば、そのURLをそのまま最後に入れる。'
@@ -71947,7 +71964,7 @@ async function _khAiMailRun(){
       body: JSON.stringify({ model:'claude-sonnet-4-6', max_tokens:2000, system:sys, messages:[{ role:'user', content:user }] }) });
     var j = await r.json();
     if((A.gen||0)!==_gen) return;   // 作っているあいだに選び直した＝この文は使わない
-    A.out = (j && j.content && j.content[0] && j.content[0].text) || ('作れませんでした：' + JSON.stringify(j && j.error || j).slice(0,200));
+    A.out = _khAmWithName(A, (j && j.content && j.content[0] && j.content[0].text) || ('作れませんでした：' + JSON.stringify(j && j.error || j).slice(0,200)));
   }catch(e){ if((A.gen||0)!==_gen) return; A.out = '作れませんでした：' + e.message; }
   A.busy = false; if(window._khAiMail===A) _khAiMailPaint();
 }
@@ -71961,7 +71978,7 @@ async function _khAiMailPolish(){
   var sys='あなたは行政書士法人の文章の校正担当です。担当者が書いた・直した案内文を、意味と中身を変えずに読みやすく整えます。'
     +'\nルール：・お願いしている書類・直してほしいこと・日付・URL・書類名は、そのまま残す（足したり消したりしない）。・誤字、言い回し、改行を整える。'
     +(co?'\n・相手は所属機関のご担当者。ていねいなビジネス文。「提出してください」「ご提出ください」「添付してください」は使わず「ご共有お願いします」の形にする。'
-        :'\n・相手は外国人の申請人。やさしい日本語（短い文・むずかしい漢字を使わない）。申請人の名前は入れない。「お疲れさまです」は使わない。')
+        :'\n・相手は外国人の申請人。やさしい日本語（短い文・むずかしい漢字を使わない）。申請人の名前はそのまま残す（消さない）。「お疲れさまです」は使わない。')
     +'\n・謝る結び（「もう出している場合はすみません」など）は入れない。・名乗りは「大房行政書士法人です。」、署名は「大房行政書士法人」。「と申します」「でございます」は使わない。'
     +'\n・社内の言葉（AI、カンボジア、判定 など）は書かない。・答えは、整えた案内文だけを書く（説明や前置きは書かない）。';
   if(t) A.out=t.value; A.polishing=true; _khAiMailPaint();
@@ -71970,7 +71987,7 @@ async function _khAiMailPolish(){
       headers:{ 'Content-Type':'application/json', 'x-api-key':key, 'anthropic-version':'2023-06-01', 'anthropic-dangerous-direct-browser-access':'true' },
       body:JSON.stringify({ model:'claude-sonnet-4-6', max_tokens:2000, system:sys, messages:[{ role:'user', content:'【校正する文】\n'+text }] }) });
     var j=await r.json(); var o=(j && j.content && j.content[0] && j.content[0].text)||'';
-    if(o.trim()){ A.prevOut=text; A.out=o.trim(); A.copied=false; showToast('✨ 校正しました。読んで確かめてから送ってください'); }
+    if(o.trim()){ A.prevOut=text; A.out=_khAmWithName(A, o.trim()); A.copied=false; showToast('✨ 校正しました。読んで確かめてから送ってください'); }
     else showToast('⚠️ 校正できませんでした');
   }catch(e){ showToast('⚠️ 校正できませんでした：'+e.message); }
   A.polishing=false; if(window._khAiMail===A) _khAiMailPaint();
