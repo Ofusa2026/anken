@@ -7518,7 +7518,7 @@ try{
   window.addEventListener('unhandledrejection', function(ev){ __ofErr(ev && ev.reason, 'promise'); });
 }catch(_){}
 // ===== /エラー記録 =====
-var OFUSA_VERSION = 'ver.20261223.47';
+var OFUSA_VERSION = 'ver.20261223.48';
 // ver.20261221.19: AI（Anthropic）の鍵をブラウザに置かない（セキュリティ診断 中-30）。
 //   ブラウザから api.anthropic.com/v1/messages を呼ぶ所は、ここで中継（Edge Function anken-ai-proxy）に送り替える。
 //   鍵はサーバーにだけあり、ログインした職員のトークンで呼ぶ。本文・返事の形は今までと同じなので、各機能はそのまま動く。
@@ -11148,6 +11148,7 @@ function _bnavSlotPick(){
   document.body.appendChild(ov);
 }
 var WHATS_NEW = [
+  { version:'ver.20261223.48', date:'2026-12-23', notify:true, part:false, items:['🏢 UP書類（所属機関）も申請人と同じ形にしました。カードの細かい判定は出さず、名前の横に<b>「🇰🇭 ❌1 ✅3」</b>のように数だけ。ボタンは［👁 書類を見る］［✓ 確認する］［📨 案内文］［🏢 所属機関］','🏢［✓ 確認する］で、カンボジアの方が❌にした書類ははじめから【再提出】に理由つき、✅の書類はお礼の文に入ります','📭 所属機関も、全部✅で未提出がある会社・全部そろった会社を下に出します（［✓ 確認する］でお礼・催促の文）'] },
   { version:'ver.20261223.47', date:'2026-12-23', notify:true, part:false, items:['✅ 書類がそろって全部問題なしの案件も<b>「🇯🇵 日本側でやること」</b>に出すようにしました（いちばん下の「✅ 書類がそろって、全部問題なしの案件」）。［✓ 確認する］でお礼の文が作られます。所属機関の書類・サイン・押印がまだなら、名前の横にバッジが出ます','📷「そろった・スキャン」は<b>「📷 スキャン（🚧準備中）」</b>にして、自動でスキャンに進んだ案件だけを出すようにしました'] },
   { version:'ver.20261223.46', date:'2026-12-23', notify:true, part:false, items:['📭「差し戻しはないけど、まだ出ていない書類がある案件」も<b>上のカードと同じ形</b>にしました（名前の横に 🚩AI・🇰🇭 の数、ボタンは［👁 書類を見る］［✓ 確認する］［📨 案内文］［案件］）','📭 名前の横に<b>「📭 未提出 13」</b>のように、まだ届いていない書類の数を出します。AI・カンボジアの方が全部✅でも、未提出があればここで分かります。中身は「📭 まだ届いていない書類」を押すと開きます。［✓ 確認する］で、お礼と未提出の催促の文が作られます'] },
   { version:'ver.20261223.45', date:'2026-12-23', notify:true, part:false, items:['🙏 UP書類（申請人）の<b>［✓ 確認する］で、問題なしの書類へのお礼の文が自動で作られる</b>ようにしました。カンボジアの方が✅にした書類を「✅ 在留カード（表）」のように書いて、お礼を伝えます。不足や再提出があるときも、いっしょに【確認できた書類】として書きます','📷「そろった・スキャン」のカードにも<b>［✓ 確認する（お礼）］</b>を付けました。押すと、お礼の文がすぐ出ます'] },
@@ -72321,6 +72322,64 @@ function _khMissMailOpen(ids){
   _khAiMailOpen(ids, true);
   setTimeout(function(){ try{ var A=window._khAiMail; if(A && !A.out && !A.busy) _khAiMailRun(); }catch(e){} }, 60);
 }
+// ver.20261223.48: 企業（所属機関）も、名前の横に🇰🇭の数
+function _khCoSummary(coId){
+  try{
+    var seen={}, by={};
+    ((window._uploadNotifyList||[]).concat(window._khThxCoRows||[]).concat(window._khAiOkRows||[])).forEach(function(r){ if(!r || r.case_id || r.company_id!==coId || seen[r.id]) return; seen[r.id]=1;
+      var d=(typeof _khUpDocName==='function'?_khUpDocName(r):'')||r.doc_label||''; if(!d || /^(その他|不要)/.test(d)) return;
+      if(!by[d] || String(r.created_at||'')>String(by[d].created_at||'')) by[d]=r; });
+    var ng=0, ok=0, wt=0;
+    Object.keys(by).forEach(function(d){ var r=by[d]; if(r.kh_result==='ng') ng++; else if(r.kh_result==='ok') ok++; else if(typeof _upKhWaiting==='function' && _upKhWaiting(r)) wt++; });
+    if(!ng && !ok && !wt) return '';
+    var p=[]; if(ng) p.push('<span style="color:#b91c1c;">❌'+ng+'</span>'); if(wt) p.push('<span style="color:#7c3aed;">⏳'+wt+'</span>'); if(ok) p.push('<span style="color:#15803d;">✅'+ok+'</span>');
+    return ' <span title="カンボジアの方の判定（中身は［✓ 確認する］で見られます）" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:1px 6px;font-size:9px;font-weight:800;vertical-align:middle;white-space:nowrap;">🇰🇭 '+p.join(' ')+'</span>';
+  }catch(e){ return ''; }
+}
+function _khCoMissOf(coId, names){
+  var co=(typeof companies!=='undefined'?companies:[]).find(function(x){ return x.id===coId; }); if(!co) return null;
+  var dl=(typeof _getCoDocList==='function'?_getCoDocList(co,'immig'):[])||[], dc=(typeof coDocCheck!=='undefined'&&coDocCheck[coId])||{};
+  if(!dl.length) return null;
+  var wait={}; ((window._uploadNotifyList||[]).concat(window._khAiOkRows||[])).forEach(function(r){ if(r && !r.case_id && r.company_id===coId && typeof _upKhWaiting==='function' && _upKhWaiting(r)){ var n=_khUpDocName(r); if(n) wait[n]=1; } });
+  return dl.filter(function(d){
+    if(dc['staff::'+d] || dc['skip::'+d] || (typeof _docNoRemind==='function' && _docNoRemind(dc, d))) return false;
+    if((names||[]).indexOf(d)>=0 || wait[d]) return false;
+    return true;
+  });
+}
+function _khCoGroups(){
+  var by={}, od=[], open={};
+  (window._uploadNotifyList||[]).concat(window._khAiOkRows||[]).forEach(function(r){ if(r && !r.case_id && r.company_id && (_upKhWaiting(r) || (!r.confirmed_at && !r.handoff_done_at) || (r.handoff_at && !r.handoff_done_at))) open[r.company_id]=1; });
+  (window._khThxCoRows||[]).forEach(function(r){ if(!_khIsThx(r) || open[r.company_id]) return; if(!by[r.company_id]){ by[r.company_id]=[]; od.push(r.company_id); } by[r.company_id].push(r); });
+  return od.map(function(id){
+    var co=(typeof companies!=='undefined'?companies:[]).find(function(x){ return x.id===id; }); if(!co) return null;
+    var rows=by[id], m=_khCoMissOf(id, rows.map(function(r){ return _khUpDocName(r); }).filter(Boolean));
+    if(m===null) return null;
+    return { id:id, co:co, rows:rows, miss:m };
+  }).filter(Boolean);
+}
+function _khCoCardHtml(g, badges, detail, tip){
+  var E=_khEsc, co=g.co, id=g.id, pk='pvc_'+id; window._upPvCache=window._upPvCache||{};
+  window._upPvCache[pk]={ title:'🏢 '+String(co.name||''), items:(g.rows||[]).filter(function(r){ return r.drive_url; }).map(function(r){ return { url:r.drive_url, label:(r.doc_label||'書類'), docName:(_khUpDocName(r)||r.doc_label||''), source:(r.source==='kokko_dataup'?'kokko':'immig') }; }), ctx:{scope:'co', id:id} };
+  var nPv=window._upPvCache[pk].items.length, bs='font-size:10px;padding:3px 8px;border-radius:6px;cursor:pointer;white-space:nowrap;font-weight:700;';
+  return '<div style="padding:10px 14px;border-bottom:1px solid #f1f5f9;display:flex;gap:10px;align-items:flex-start;"><div style="flex:1;min-width:0;">'
+    +'<div style="font-size:13px;font-weight:700;color:#0f172a;">🏢 '+E(co.name||'')+' '+(typeof _patrolCompanySummary==='function'?_patrolCompanySummary(id):'')+_khCoSummary(id)+' '+badges+'</div>'
+    +(detail||'')
+    +'</div><div style="display:flex;flex-direction:column;gap:4px;flex-shrink:0;">'
+    +(nPv?'<button onclick="event.stopPropagation();_openUploadPreviewMode(\''+E(pk)+'\')" style="'+bs+'background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;">👁 書類を見る'+(nPv>1?'<span style="font-weight:600;opacity:.75;">（'+nPv+'）</span>':'')+'</button>':'')
+    +'<button onclick="_coResultOpen(\''+E(id)+'\', null)" title="'+E(tip||'')+'" style="'+bs+'background:#dcfce7;color:#15803d;border:1px solid #86efac;">✓ 確認する</button>'
+    +'<button onclick="_coResultOpen(\''+E(id)+'\', null)" style="'+bs+'background:#f0fdf4;color:#15803d;border:1px solid #86efac;">📨 案内文</button>'
+    +'<button onclick="_upOpenCompany(\''+E(id)+'\')" style="'+bs+'background:#fff7ed;color:#c2410c;border:1px solid #fed7aa;">🏢 所属機関</button></div></div>';
+}
+function _khCoSecHtml(){
+  var G=_khCoGroups(), M=G.filter(function(g){ return g.miss.length; }), D=G.filter(function(g){ return !g.miss.length; }), E=_khEsc, h='';
+  if(M.length) h+='<div style="padding:8px 16px;background:#fff7ed;border-top:2px solid #fdba74;border-bottom:1px solid #fed7aa;font-size:12.5px;font-weight:800;color:#9a3412;">📭 差し戻しはないけど、まだ出ていない書類がある所属機関（'+M.length+'件）<div style="font-size:11px;font-weight:600;color:#c2410c;margin-top:2px;">届いた書類はカンボジアの方が全部「問題なし」にしました。［✓ 確認する］で、お礼と未提出の催促の文が作られます。</div></div>'
+    +M.map(function(g){ return _khCoCardHtml(g, '<span style="background:#fff7ed;border:1px solid #fdba74;color:#c2410c;border-radius:6px;padding:1px 6px;font-size:9px;font-weight:800;vertical-align:middle;white-space:nowrap;">📭 未提出 '+g.miss.length+'</span>',
+      '<details style="margin-top:3px;"><summary style="font-size:11px;color:#c2410c;font-weight:700;cursor:pointer;">📭 まだ届いていない書類（'+g.miss.length+'）</summary><div style="font-size:11px;color:#9a3412;padding:3px 0 0 14px;line-height:1.6;">'+g.miss.map(function(d){ return E(d); }).join('、')+'</div></details>', 'お礼と未提出の催促の文が作られます'); }).join('');
+  if(D.length) h+='<div style="padding:8px 16px;background:#f0fdf4;border-top:2px solid #86efac;border-bottom:1px solid #bbf7d0;font-size:12.5px;font-weight:800;color:#166534;">✅ 書類がそろって、全部問題なしの所属機関（'+D.length+'件）<div style="font-size:11px;font-weight:600;color:#15803d;margin-top:2px;">［✓ 確認する］でお礼の文が作られます。</div></div>'
+    +D.map(function(g){ return _khCoCardHtml(g, '<span style="background:#dcfce7;border:1px solid #86efac;color:#15803d;border-radius:6px;padding:1px 6px;font-size:9px;font-weight:800;vertical-align:middle;white-space:nowrap;">✅ そろった</span>', '', 'お礼の文が作られます'); }).join('');
+  return h;
+}
 // ver.20261223.47: 書類がそろって全部問題なしの案件も「日本側でやること」に出す（お礼を送る）
 function _khDoneGroups(){
   var miss={}; try{ _khMissGroups().forEach(function(g){ miss[g.cid]=1; }); }catch(e){}
@@ -72417,6 +72476,8 @@ function _khThxLoad(){
   _sb.from('upload_notifications').select('id,case_id,company_id,company_name,source,doc_label,file_names,drive_url,folder_id,created_at,confirmed_at,confirmed_by,handoff_at,handoff_by,handoff_done_at,ai_result,ai_note,kh_checked_at,kh_checked_by,kh_result,jp_checked_at').eq('kh_result','ok').is('jp_checked_at', null).not('case_id','is',null).gte('kh_checked_at', KH_THX_FROM).order('kh_checked_at',{ascending:false}).limit(1000).then(function(r){
     window._khThxLoading=false; if(!r || r.error) return;
     window._khThxRows=(r.data||[]).filter(function(x){ return _khIsThx(x) && _upKindOf(x)==='person'; });
+    // ver.20261223.48: 企業の書類（カンボジアの方が問題なし）も読む
+    try{ _sb.from('upload_notifications').select('id,case_id,company_id,company_name,source,doc_label,file_names,drive_url,folder_id,created_at,confirmed_at,confirmed_by,handoff_at,handoff_by,handoff_done_at,ai_result,ai_note,kh_checked_at,kh_checked_by,kh_result,jp_checked_at').eq('kh_result','ok').is('jp_checked_at', null).is('case_id',null).not('company_id','is',null).gte('kh_checked_at', KH_THX_FROM).order('kh_checked_at').limit(2000).then(function(r2){ if(r2 && !r2.error) window._khThxCoRows=(r2.data||[]).filter(function(x){ return _khIsThx(x) && _upKindOf(x)==='company'; }); }); }catch(e){}
     _khThxPaint();
     if(document.getElementById('uploadNotifyModal') && window._uploadModalTab==='thx' && !document.getElementById('_khAiMailModal')) try{ showUploadNotifyModal('person'); }catch(e){window.__ofErr&&__ofErr(e)}
   }, function(){ window._khThxLoading=false; });
@@ -183528,7 +183589,7 @@ function showUploadNotifyModal(kind) {
     var h = '<div class="_upNotifyRow" data-ids="'+esc(idsAttr)+'" style="display:flex;align-items:flex-start;justify-content:space-between;padding:10px 14px;border-bottom:1px solid #f1f5f9;'+(_redRow?'border-left:4px solid #dc2626;background:#fffafa;':'')+'">';
     h += '<div style="flex:1;min-width:0;">';
     if (window._uploadModalKind === 'company') {
-      h += '<div style="font-size:13px;font-weight:700;color:#0f172a;">🏢 ' + (coName || orgName || personName) + _catBadge + _patrolCompanySummary(row.company_id) + '</div>';
+      h += '<div style="font-size:13px;font-weight:700;color:#0f172a;">🏢 ' + (coName || orgName || personName) + _catBadge + _patrolCompanySummary(row.company_id) + _khCoSummary(row.company_id) + '</div>';   // ver.20261223.48: 🇰🇭の数
     } else {
       h += '<div style="font-size:13px;font-weight:700;color:#0f172a;">👤 ' + personName + (row._caseStatus ? ' <span title="案件一覧に出ていない案件です" style="background:#f1f5f9;color:#64748b;border:1px solid #e2e8f0;font-size:9px;font-weight:800;padding:0 6px;border-radius:4px;vertical-align:middle;">'+esc(row._caseStatus)+'</span>' : '') + _catBadge + _patrolCaseSummary(row.case_id) + _khCaseSummary(row.case_id) + '</div>';   // ver.20261008.16 ／ ver.20261223.43: 🇰🇭カンボジアの判定の数
     }
@@ -183537,7 +183598,7 @@ function showUploadNotifyModal(kind) {
     else if (coName) h += '<div style="font-size:11px;color:#6b7280;margin-top:1px;">🏢 ' + coName + '</div>';
     h += '<div style="font-size:10px;color:#7c3aed;font-weight:700;margin-top:2px;">👤 担当: ' + staffNm + '</div>';
     try{ if(window._uploadModalKind!=='company' && row.case_id && typeof _kzUpBoxHtml==='function'){ (window._upLastRowsByCase = window._upLastRowsByCase || {})[row.case_id] = _dr0||[]; h += _kzUpBoxHtml(row.case_id, _dr0||[]); } }catch(e){ console.warn('[kz up box]', e); }   // ver.20261127.46: 課税・納税の依頼があれば、届いたか・年度・受領済み
-    try{ if(!(window._uploadModalKind!=='company' && row.case_id && _upTab!=='aiwait' && _upTab!=='khwait') && typeof _khHoBadgeHtml==='function') h += _khHoBadgeHtml(grp ? grp.rows : [row]); }catch(e){window.__ofErr&&__ofErr(e)}   // ver.20261223.43: 申請人のカードは細かい判定を出さない（［✓ 確認する］の画面で見る）
+    try{ if(!(((window._uploadModalKind!=='company' && row.case_id) || (window._uploadModalKind==='company' && row.company_id)) && _upTab!=='aiwait' && _upTab!=='khwait') && typeof _khHoBadgeHtml==='function') h += _khHoBadgeHtml(grp ? grp.rows : [row]); }catch(e){window.__ofErr&&__ofErr(e)}   // ver.20261223.43: 申請人のカードは細かい判定を出さない（［✓ 確認する］の画面で見る）
     // ver.20261030.10: カンボジアチームからの引継ぎ（理由）＋対応済み
     h += '<div style="font-size:11px;color:#9ca3af;margin-top:3px;">' + _upAgeBadge(grp ? grp.rows : [row]) + totalFiles + 'ファイル' + (uploadCount>1 ? '（'+uploadCount+'回アップロード）' : '') + '　' + dt + '</div>';
     // ver.20260805.10: どの書類がいつ届いたか。件数が多いと縦に長くなるため、既定は閉じておく。
@@ -183601,7 +183662,7 @@ function showUploadNotifyModal(kind) {
       h += '<button onclick="event.stopPropagation();_openUploadPreviewMode(\''+esc(_pvKey)+'\')" style="font-size:10px;padding:3px 8px;background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;border-radius:6px;cursor:pointer;white-space:nowrap;font-weight:700;">👁 書類を見る'
         + (_list.length>1 ? '<span style="font-weight:600;opacity:.75;">（'+_list.length+'）</span>' : '') + '</button>';
     })();
-    var _khOnly = (window._uploadModalKind==='company') && typeof _khFlowRow==='function' && _khRowsByIds(idsAttr).length>0 && _khRowsByIds(idsAttr).every(function(x){ return _khFlowRow(x) && x.handoff_at && !x.handoff_done_at && !_khIsAiBy(x.handoff_by); });   // ver.20261222.08: 押すのは［📨 案内をする］［✅ 問題なし］の2つだけ
+    var _khOnly = false && (window._uploadModalKind==='company') && typeof _khFlowRow==='function' && _khRowsByIds(idsAttr).length>0 && _khRowsByIds(idsAttr).every(function(x){ return _khFlowRow(x) && x.handoff_at && !x.handoff_done_at && !_khIsAiBy(x.handoff_by); });   // ver.20261222.08: 押すのは［📨 案内をする］［✅ 問題なし］の2つだけ
     if (!_khOnly) h += '<button onclick="confirmUploadNotifyGroup(this)" data-ids="'+esc(idsAttr)+'"'+((window._uploadModalKind==='company' && row.company_id)?' data-co="'+esc(row.company_id)+'"':((window._uploadModalKind!=='company' && row.case_id)?' data-case="'+esc(row.case_id)+'"':''))+' style="font-size:10px;padding:3px 8px;background:#dcfce7;color:#15803d;border:1px solid #86efac;border-radius:6px;cursor:pointer;white-space:nowrap;font-weight:700;" title="書類ごとに 担当✓／差戻し を決めて確認済みにします">✓ 確認する</button>';
     // ver.20261005.61: 確認済みにせずに案内文（再提出＋未提出）を作ってLINEで送れる
     if (!_khOnly && ((window._uploadModalKind==='company' && row.company_id) || (window._uploadModalKind!=='company' && row.case_id))) {
@@ -183679,7 +183740,7 @@ function showUploadNotifyModal(kind) {
     // ver.20261218.19: ［未確認］［🤖 AIが確認済み］の切り替え（中身は確認事項の「🤖 AIが確認済み」と同じ）
     var _tb = function(on, col, js, lb, tt){ return '<button onclick="'+js+'" title="'+tt+'" style="font-size:12px;font-weight:700;padding:5px 12px;border-radius:8px;cursor:pointer;border:1.5px solid '+(on?col:'#e2e8f0')+';background:'+(on?col:'#fff')+';color:'+(on?'#fff':'#64748b')+';">'+lb+'</button>'; };
     h += '<div style="display:flex;gap:6px;flex-wrap:wrap;padding:8px 16px;border-bottom:1px solid #f1f5f9;flex-shrink:0;">'
-       + _tb(_upTab==='todo', '#2563eb', "_uploadModalTabSet('todo')", (_khFlowOn()?'🇯🇵 日本側でやること ':'📤 未確認 ')+(_lTodo.length+((kind==='person'&&_khFlowOn())?(function(){ try{ return _khMissGroups().length+_khDoneGroups().length; }catch(e){ return 0; } })():0)), 'カンボジアの方が「問題あり」にした書類など、担当がやること')
+       + _tb(_upTab==='todo', '#2563eb', "_uploadModalTabSet('todo')", (_khFlowOn()?'🇯🇵 日本側でやること ':'📤 未確認 ')+(_lTodo.length+((kind==='person'&&_khFlowOn())?(function(){ try{ return _khMissGroups().length+_khDoneGroups().length; }catch(e){ return 0; } })():((kind==='company'&&_khFlowOn())?(function(){ try{ return _khCoGroups().length; }catch(e){ return 0; } })():0))), 'カンボジアの方が「問題あり」にした書類など、担当がやること')
        + ((_isCo || !_khFlowOn())?'':_tb(_upTab==='thx', '#16a34a', "_uploadModalTabSet('thx')", '📷 スキャン（🚧準備中） '+_asTabCount(), '自動でスキャンに進んだ案件（準備中）'))
        + (!_khFlowOn()?'':_tb(_upTab==='aiwait', '#64748b', "_uploadModalTabSet('aiwait')", '🤖 AI判定待ち '+_lAi.length, 'AIがまだ見ていない書類（見るだけ）')
        + _tb(_upTab==='khwait', '#16a34a', "_uploadModalTabSet('khwait')", '🇰🇭 カンボジア確認待ち '+_lKh.length, 'AIのあと、カンボジアの方が確認している書類（見るだけ）'))
@@ -183697,7 +183758,7 @@ function showUploadNotifyModal(kind) {
     var _upr = _staffPillRow(_uc, (staffFilter && staffFilter!=='all') ? staffFilter : '', '_uploadStaffPill', {noneKey:'—'});
     if (_upr) h += '<div style="padding:7px 16px;border-bottom:1px solid #f1f5f9;flex-shrink:0;">' + _upr + '</div>';
     h += '<div style="flex:1;overflow-y:auto;">';
-    var _msec=''; try{ if(kind==='person' && (_upTab==='todo' || !_upTab || (_upTab!=='aiwait' && _upTab!=='khwait'))) _msec=_khMissSecHtml(staffFilter)+_khDoneSecHtml(staffFilter); }catch(e){ console.warn('[missSec]', e); }   // ver.20261223.34
+    var _msec=''; try{ if(kind==='person' && (_upTab==='todo' || !_upTab || (_upTab!=='aiwait' && _upTab!=='khwait'))) _msec=_khMissSecHtml(staffFilter)+_khDoneSecHtml(staffFilter); else if(kind==='company' && _khFlowOn() && (_upTab==='todo' || !_upTab || (_upTab!=='aiwait' && _upTab!=='khwait')) && (!staffFilter || staffFilter==='all')) _msec=_khCoSecHtml(); }catch(e){ console.warn('[missSec]', e); }   // ver.20261223.34
     if (!groups.length) {
       if(!_msec) h += '<div style="text-align:center;color:#9ca3af;padding:30px;font-size:13px;">通知はありません</div>';
     } else {
@@ -183855,7 +183916,7 @@ function _coResultOpen(coId, ids, _w){
     showToast('⚠️ 書類チェックを読めませんでした。少し待ってからもう一度開いてください'); return;
   }
   var go=function(){
-    _sbAllRows(function(){ return _sb.from('upload_notifications').select('id,doc_label,source,created_at,drive_url,folder_id').eq('company_id',coId).order('id'); }, 20000).then(function(res){   // ver.20261015.41
+    _sbAllRows(function(){ return _sb.from('upload_notifications').select('id,doc_label,source,created_at,drive_url,folder_id,kh_result,kh_checked_by,kh_checked_at,ai_result,ai_note,handoff_at,handoff_done_at,handoff_note').eq('company_id',coId).order('id'); }, 20000).then(function(res){   // ver.20261015.41 ／ .48: カンボジアの方の判定も読む
       var ups=((res&&res.data)||[]).filter(function(u){ return _upKindOf(u)==='company'; });
       var hasKokko=ups.some(function(u){ return u.source==='kokko_dataup'; });
       var bag=(coDocCheck[coId]=coDocCheck[coId]||{});
@@ -183863,7 +183924,14 @@ function _coResultOpen(coId, ids, _w){
       var lists=[{key:'immig', docs:_getCoDocList(co,'immig')||[]}];
       if(hasKokko && typeof _getCoKokkoDocs==='function') lists.push({key:'kokko', docs:_getCoKokkoDocs(co)||[]});
       var r=_rsClassify(bag, ups, pat, lists, ids);
-      window._coResultState={kind:'co', coId:coId, aiPending:_rsAiPending(ups, pat), ids:(ids||null), redo:r.redo, und:r.und,
+      // ver.20261223.48: 企業も、カンボジアの方が「問題あり」にした書類は、はじめから【再提出】に入れる
+      try{ var _kng={}; ups.forEach(function(x){ if(x && x.kh_result==='ng' && x.handoff_at && !x.handoff_done_at){ var dn=_khUpDocName(x)||x.doc_label; if(dn) _kng[_rsNorm(dn)]=x; } });
+        r.und=(r.und||[]).filter(function(u){ var x=_kng[_rsNorm(u.doc)]||_kng[_rsNorm(u.label||'')]; if(!x) return true;
+          x._used=1; r.redo.push({doc:u.doc, verdict:'ng', reason:String(x.ai_note||''), staff:_khNgComment(x, u.doc), on:true, src:'staff', sdKey:u.doc, kh:true}); return false; });
+        Object.keys(_kng).forEach(function(k){ var x=_kng[k]; if(x._used) return; var dn=_khUpDocName(x)||x.doc_label; if(r.redo.some(function(z){ return _rsNorm(z.doc)===k; })) return;   // 一覧に無い書類（国交省の書類など）も【再提出】に入れる
+          r.redo.push({doc:dn, verdict:'ng', reason:String(x.ai_note||''), staff:_khNgComment(x, dn), on:true, src:'staff', sdKey:dn, kh:true}); });
+      }catch(e){ console.warn('[rs co kh ng]', e); }
+      window._coResultState={khChk:_khCheckedOf(ups), kind:'co', coId:coId, aiPending:_rsAiPending(ups, pat), ids:(ids||null), redo:r.redo, und:r.und,
         immig:(r.miss.immig||[]).map(function(d){return {doc:d,on:true};}), kokko:(r.miss.kokko||[]).map(function(d){return {doc:d,on:true};}), ai:{}, docOptions:r.all.slice()};
       // ver.20261007.16: 再提出の書類が「国交省の書類」かどうかを見分ける材料（案内文のアップロードリンクを入管用／国交省用に分けるため）
       try{
@@ -184271,11 +184339,14 @@ function _coResultText(){
   }
   if(!redo.length && !im.length && !kk.length){
     // ver.20261006.08: 不足がないときは、お礼と「申請を進めます」の案内
-    t+='書類のアップロード、誠にありがとうございました。\n全ての書類のご提出を確認いたしました。\n引き続き、申請の準備を進めてまいります。\n\n';
+    var _okC=_caseOkDocs(s);   // ver.20261223.48: 確認できた書類を書いてお礼
+    t+='書類のアップロード、誠にありがとうございました。\n'+(_okC.length?('以下の書類を確認いたしました。問題ございません。\n'+_okC.map(function(d){ return '✅ '+d; }).join('\n')+'\n\n'):'')+'全ての書類のご共有を確認いたしました。\n引き続き、申請の準備を進めてまいります。\n\n';
     t+='ご不明な点がございましたら、本メールにご返信ください。\n何卒よろしくお願い申し上げます。\n\n'+_coMailSign();
     return t;
   }
   t+='アップロードいただいた書類を確認いたしました。ありがとうございます。\n';
+  var _okC2=_caseOkDocs(s);   // ver.20261223.48
+  if(_okC2.length) t+='\n【確認できた書類】（問題ございません）\n'+_okC2.map(function(d){ return '✅ '+d; }).join('\n')+'\n\n';
   t+='以下のとおり、ご対応をお願いいたします。\n\n';
   if(redo.length){
     t+='【再提出いただきたい書類】\n';
