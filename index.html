@@ -7518,7 +7518,7 @@ try{
   window.addEventListener('unhandledrejection', function(ev){ __ofErr(ev && ev.reason, 'promise'); });
 }catch(_){}
 // ===== /エラー記録 =====
-var OFUSA_VERSION = 'ver.20261223.18';
+var OFUSA_VERSION = 'ver.20261223.19';
 // ver.20261221.19: AI（Anthropic）の鍵をブラウザに置かない（セキュリティ診断 中-30）。
 //   ブラウザから api.anthropic.com/v1/messages を呼ぶ所は、ここで中継（Edge Function anken-ai-proxy）に送り替える。
 //   鍵はサーバーにだけあり、ログインした職員のトークンで呼ぶ。本文・返事の形は今までと同じなので、各機能はそのまま動く。
@@ -11148,6 +11148,7 @@ function _bnavSlotPick(){
   document.body.appendChild(ov);
 }
 var WHATS_NEW = [
+  { version:'ver.20261223.19', date:'2026-12-23', notify:true, part:false, items:['📝 <b>会社ヒアリングの回答を自動で取り込む</b>ようにしました。会社が送信すると、雇用条件セットの追加まで自動で入り、そのあとAIが1-6を作り始めます（これまでは人が［回答確認・取込］を押すまで止まっていました）。<br>・自動で取り込まないのは、<b>申請中の案件がある会社で内容が変わる回答</b>／<b>会社名・法人番号・保険番号・代表者・住所が今の値と違う回答</b>／<b>分野別・2号ヒアリングなど一部だけの回答</b>／<b>送信から30日以上たった回答</b>。これまでどおり画面で取り込んでください（画面に理由が出ます）。<br>・郵便番号や保険番号のハイフン、住所の「1丁目2番3号／1-2-3」、氏名の全角スペース、旧字体の違いは「違い」として扱いません。<br>・未取込のまま60分たって1-6が止まっているときは、担当の個人LINEに1回だけお知らせします。']},
   { version:'ver.20261223.18', date:'2026-12-23', notify:true, part:false, items:['🇰🇭 <b>「UP書類の引継ぎ」には、カンボジアの方の確認が終わった書類だけが出る</b>ようにしました。AIが「問題あり」にしても、カンボジアの方が確認中のあいだは日本側に出ません（11:30の必須対応にも出ません）。カンボジアの方が「問題あり」にした時点で、担当の引継ぎに出ます。','⏰ <b>急ぎの書類は、カンボジアの方が確認中でも「🇯🇵 日本側でやること」と引継ぎに出ます</b>。急ぎ＝<b>申請期限（なければ在留期限）まで7日以内・期限切れ</b>の案件です。赤い「⏰ 急ぎ：申請期限 12/25（あと2日）」の印が付き、［👁 書類を見る］［📨 案内をする］［✅ 問題なし］で、カンボジアの方を待たずに対応できます。'] },
   { version:'ver.20261223.17', date:'2026-12-23', notify:true, part:false, items:['⚠️ <b>「UP書類の引継ぎ」の画面で、前と同じように案内を送れるようにしました</b>。カンボジアの方が確認中の書類も、AIの判定を見たうえで<b>［📨 案内をする（文面を作って送る）］</b>か<b>［✅ 問題なし］</b>を選べます。案内をするを押すと、再提出・未提出をまとめた文面を作る画面が開き、そのまま送れます（依頼日も今日に更新されます）。','👁 <b>プレビューでも見られます</b>：引継ぎの画面の［👁 書類を見る］（［📨 案内をする］のとなり）を押すと、前と同じプレビューが開き、<b>上にAIの判定・カンボジアの状況と［📨 案内をする］［✅ 問題なし］</b>が出ます。書類を見ながら、前と同じように担当✓・差戻しもできます。'] },
   { version:'ver.20261223.13', date:'2026-12-23', notify:true, part:true, items:['🔄 ［1件ずつ確認］の書類の上に<b>［🔄 回転］</b>を付けました。横になっている書類（税の書類など）を、<b>確認の画面を閉じずにその場で回せます</b>。⟲で左に90度、⟳で右に90度、［もどす］で0度。何度まわっているかは数字で出ます。画面を閉じるまでは、次の人に進んでも同じ向きのままです。'] },
@@ -22917,15 +22918,21 @@ async function _startupAutoImport() {
   try {
     var res = await new Promise(function(resolve) {
       _sb.from('form_responses')
-        .select('id,case_id,form_type,response,imported_at')
+        .select('id,case_id,form_type,response,imported_at,submitted_at')
         .is('deleted_at', null)
         .is('imported_at', null)
         .not('submitted_at', 'is', null)   // ver.20261006.09: 途中保存（未送信）は取り込まない
-        .not('case_id', 'like', 'co_%')
-        .order('submitted_at', {ascending: true})
+        .order('submitted_at', {ascending: true})   // ver.20261223.19: 会社フォーム（co_）も対象にする（下で _coFormAutoImport に回す）
         .then(function(r){ resolve(r); }).catch(function(e){ resolve({error:e}); });
     });
     if (res.error || !res.data || !res.data.length) return;
+    // ver.20261223.19: 会社ヒアリングの回答は、同じ会社の一番新しい1件だけ自動取込（古い回答は入れない・取り込めないものは未取込のまま残す）
+    try {
+      var _coSeen = {};
+      res.data.filter(function(r){ return (r.case_id || '').indexOf('co_') === 0 && CO_AUTO_FORM_TYPES.indexOf(String(r.form_type||'')) >= 0; })
+        .sort(function(a, b){ return String(b.submitted_at || '').localeCompare(String(a.submitted_at || '')); })
+        .forEach(function(r){ if (_coSeen[r.case_id]) return; _coSeen[r.case_id] = 1; _coFormAutoImport(r, '会社フォームの回答'); });
+    } catch(e) { console.warn('[co startup auto import]', e); }
     // 人材フォームのみ（card_delivery・support_org は別処理）
     var PERSON_TYPES = /^tokutei|^gijinkoku|^kazoku|^jisshu|^person$/;   // ver.20261102.12: 技能実習（jisshu1_/2_/3_）も人材フォーム
     var targets = res.data.filter(function(r){ return (PERSON_TYPES.test(r.form_type||'') || r.form_type === 'support_org') && r.case_id && !_formTypeNoImport(r.form_type); });   // ver.20261116.10: 登録支援機関ヒアリングも   // ver.20261029.14: 6-3号 実務経験は取り込まない
@@ -82093,11 +82100,14 @@ function permanentDeleteFormResponse(responseId, callback) {
   });
 }
 
-function importFormResponse(responseId, caseId, formType) {
+function importFormResponse(responseId, caseId, formType, _arg4, _arg5) {
   if (!DB_READY) return;
+  // ver.20261223.19: 自動取込（会社ヒアリングの回答）— 確認ダイアログ・警告のアラート・タブ移動を出さない。opts は4つ目・5つ目のどちらでも受ける（importCoFormResponse は4つ目にコールバックを渡している）
+  var _impAuto = !!((_arg5 && _arg5.auto) || (_arg4 && typeof _arg4 === 'object' && _arg4.auto));
+  var _impAlert = function(m){ if (!_impAuto) { alert(m); return; } try { showToast('⚠️ ' + String(m).split('\n')[0], 8000); } catch(e){} console.warn('[会社フォーム 自動取込]', m); };
   // ver.20261029.14: 6-3号 実務経験の回答は persons にも所属機関にも取り込まない（Saysay の6-3号がそのまま使う）
   if (_formTypeNoImport(formType)) { showToast('🏗️ 6-3号（実務経験）の回答は取り込みません。Saysayの6-3号でそのまま使います'); return; }
-  if (!confirm('この回答を案件に取込みますか？\n現在のデータは上書きされます。')) return;
+  if (!_impAuto && !confirm('この回答を案件に取込みますか？\n現在のデータは上書きされます。')) return;
   _sb.from('form_responses').select('response,submitted_at').eq('id', responseId).then(async function(res) {   // ver.20261023.06: 会社の確認を待てるよう async
     if (res.error || !res.data || !res.data.length) { showToast('❌ 回答データの取得に失敗しました'); return; }
     var response = res.data[0].response;
@@ -82284,7 +82294,7 @@ function importFormResponse(responseId, caseId, formType) {
               var _mine = _dups.filter(function(d){ return d.entries.indexOf(_ent.id) >= 0; });
               if (_mine.length) {
                 setTimeout(function(){
-                  alert('⚠️ 特定技能2号：指導を受ける対象者が重複しています\n\n' + _mine.map(function(d){ return '・' + d.name + '（' + d.where.join(' ／ ') + '）'; }).join('\n')
+                  _impAlert('⚠️ 特定技能2号：指導を受ける対象者が重複しています\n\n' + _mine.map(function(d){ return '・' + d.name + '（' + d.where.join(' ／ ') + '）'; }).join('\n')
                     + '\n\n他の２号特定技能外国人にも指導を受けている人は、専門性の異なる２号が指導する場合など、合理的な理由があるときだけ対象者に含められます（第1-32号 留意事項４）。'   // ver.20261023.04
                     + (response.t2DupReason ? ('\n\nフォームで回答された理由：' + response.t2DupReason) : '\n\n※ フォームに理由の回答がありません。会社に確認してください。'));
                 }, 300);
@@ -82415,25 +82425,25 @@ function importFormResponse(responseId, caseId, formType) {
         if (_kgOnly) {   // ver.20261130.14
           var _kgR = _kgOnlyRes || {hit:[], miss:[]};
           showToast(_kgR.hit.length ? ('✅ 介護の人数を雇用条件セットに入れました：' + _kgR.hit.join('、')) : '⚠️ 介護の人数を入れる雇用条件セットがありませんでした', 6000);
-          if (_kgR.miss.length) setTimeout(function(){ alert('⚠️ 介護の人数を入れられなかった事業所があります\n\n' + _kgR.miss.map(function(x){ return '・' + x; }).join('\n') + '\n\n同じ事業所名の雇用条件セットがありません。所属機関の雇用条件セットの事業所名を確かめてください。\n（Saysay の 1-2号は、フォームの回答からも人数を読めます）'); }, 300);
+          if (_kgR.miss.length) setTimeout(function(){ _impAlert('⚠️ 介護の人数を入れられなかった事業所があります\n\n' + _kgR.miss.map(function(x){ return '・' + x; }).join('\n') + '\n\n同じ事業所名の雇用条件セットがありません。所属機関の雇用条件セットの事業所名を確かめてください。\n（Saysay の 1-2号は、フォームの回答からも人数を読めます）'); }, 300);
         } else if (_jp1) {   // ver.20261202.10
           var _j1R = _jp1Res || {hit:[]};
           if (_j1R.hit.length) showToast('✅ 企業データと1-4号（比較対象日本人）を取込みました（1-4号：' + _j1R.hit.join('、') + '）', 7000);
-          else { showToast('✅ 企業データを取込みました', 4000); setTimeout(function(){ alert('⚠️ この会社には雇用条件セットがないため、1-4号（比較対象日本人）の回答は入れられませんでした。\n\n先に雇用条件セットを作ってから、もう一度取り込んでください（回答は残っています）。'); }, 300); }
+          else { showToast('✅ 企業データを取込みました', 4000); setTimeout(function(){ _impAlert('⚠️ この会社には雇用条件セットがないため、1-4号（比較対象日本人）の回答は入れられませんでした。\n\n先に雇用条件セットを作ってから、もう一度取り込んでください（回答は残っています）。'); }, 300); }
         } else if (_hsOnly) {   // ver.20261203.21
           var _hsR = _hsOnlyRes || {hit:[]};
           if (_hsR.hit.length) showToast('✅ 居住費を雇用条件セットに入れました：' + _hsR.hit.join('、') + '（会社情報・ほかの雇用条件は変えていません）', 7000);
-          else setTimeout(function(){ alert('⚠️ この回答の雇用条件セットが見つからないため、居住費を入れられませんでした。\n\n雇用条件セットを消した・並べ替えた可能性があります。回答の内容を見て、雇用条件セットに手で入れてください。'); }, 300);
+          else setTimeout(function(){ _impAlert('⚠️ この回答の雇用条件セットが見つからないため、居住費を入れられませんでした。\n\n雇用条件セットを消した・並べ替えた可能性があります。回答の内容を見て、雇用条件セットに手で入れてください。'); }, 300);
         } else if (_jpOnly) {   // ver.20261202.10
           var _jpR = _jpOnlyRes || {hit:[]};
           if (_jpR.hit.length) showToast('✅ 1-4号（比較対象日本人）を雇用条件セットに入れました：' + _jpR.hit.join('、') + '（会社情報・ほかの雇用条件は変えていません）', 7000);
-          else setTimeout(function(){ alert('⚠️ この会社には雇用条件セットがないため、1-4号（比較対象日本人）の回答を入れられませんでした。\n\n先に雇用条件セットを作ってから、もう一度取り込んでください（回答は残っています）。'); }, 300);
+          else setTimeout(function(){ _impAlert('⚠️ この会社には雇用条件セットがないため、1-4号（比較対象日本人）の回答を入れられませんでした。\n\n先に雇用条件セットを作ってから、もう一度取り込んでください（回答は残っています）。'); }, 300);
         } else if (_ngOnly) {   // ver.20261201.01
           showToast(response.nogyoExpType ? ('✅ 農業の誓約書（11-1号）の回答を所属機関に入れました（会社情報・雇用条件は変えていません）') : '⚠️ 農業の誓約書（11-1号）の回答が空でした', 6000);
         } else
         showToast('✅ 企業データを取込みました' + (_hearWsMsg ? '（' + _hearWsMsg + '）' : ''), _hearWsMsg ? 8000 : undefined);
-        // 所属機関詳細を再描画
-        renderCompanyDetail(co);
+        // 所属機関詳細を再描画（ver.20261223.19: 自動取込では画面を動かさない）
+        if (!_impAuto) renderCompanyDetail(co);
       } else {
         showToast('⚠️ 対象企業が見つかりません。所属機関を先に設定してください。');
         return;
@@ -82442,7 +82452,7 @@ function importFormResponse(responseId, caseId, formType) {
     // 取込済みマーク
     _sb.from('form_responses').update({ imported_at: new Date().toISOString() }).eq('id', responseId).then(function(){
       renderFormResponseBadge(caseId);
-      showTab('info');
+      if (!_impAuto) showTab('info');   // ver.20261223.19: 自動取込では画面を動かさない
     });
   });
 }
@@ -183799,6 +183809,99 @@ async function confirmAllUploadNotify() {
   else showToast('✅ ' + ok + '件を確認済みにしました');
 }
 
+// ===== ver.20261223.19: 会社ヒアリングの回答の自動取込（ユーザー指示「取り込みも自動で」） =====
+//   雇用条件セットを作れるのは importFormResponse だけ（_bulkImportSingle は会社情報の基本項目だけ）なので、必ずこちらを自動モードで呼ぶ。
+//   co-form-import スキルの C・D に当たる回答は取り込まず、未取込のまま担当に任せる。
+var CO_AUTO_FORM_TYPES = ['company','company_tokutei2'];
+var CO_AUTO_MAX_DAYS = 30;   // 自動取込は送信から30日以内の回答だけ
+var CO_AUTO_BUSY_STATUS = ['審査中','特活審査中','申請済(番号待)','★要追完','要追完 企業不足書類待ち','要追完 人材不足書類待ち','★申請','申請ステイ'];
+var CO_AUTO_KEYS = { name:'会社名', repName:'代表者名', repTitle:'代表者役職' };            // 文字でくらべる項目
+var CO_AUTO_NUM_KEYS = { corpNo:'法人番号', empInsNo:'雇用保険番号', laborInsNo:'労働保険番号', zip:'郵便番号' };   // 数字だけでくらべる項目
+var CO_AUTO_OLD_KANJI = { '髙':'高','﨑':'崎','德':'徳','濵':'浜','邊':'辺','邉':'辺','齋':'斉','齊':'斉','寬':'寛','瀨':'瀬','槗':'橋','桒':'桑','圡':'土' };
+function _coAutoNorm(v){
+  return String(v == null ? '' : v)
+    .replace(/[Ａ-Ｚａ-ｚ０-９]/g, function(c){ return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); })
+    .replace(/[髙﨑德濵邊邉齋齊寬瀨槗桒圡]/g, function(c){ return CO_AUTO_OLD_KANJI[c] || c; })   // 旧字体→新字体は「違い」にしない
+    .replace(/[‐‑‒–—―ー−ｰ－-]/g, '-')
+    .replace(/[\s　]/g, '')
+    .replace(/株式会社|有限会社|合同会社|合資会社|合名会社|（株）|\(株\)/g, '')
+    .toLowerCase();
+}
+function _coAutoNormNum(v){
+  return String(v == null ? '' : v).replace(/[０-９]/g, function(c){ return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); }).replace(/[^0-9]/g, '');
+}
+// 住所は欄のまたぎ（市区町村欄に町名まで／住所欄に町名なし）と「1丁目2番3号」「1-2-3」の書き方の違いを「違い」にしない（co-form-import のC）
+function _coAutoNormAddr(v){
+  return _coAutoNorm(v).replace(/丁目|番地|番/g, '-').replace(/号/g, '').replace(/-+/g, '-').replace(/^-|-$/g, '');
+}
+function _coAutoImportDiffs(co, response){
+  var out = [];
+  var cmp = function(map, norm){
+    Object.keys(map).forEach(function(k){
+      var v = response[k];
+      if (v === '' || v == null) return;                     // 空欄の回答は無視（本体の取り込みと同じ）
+      var cur = co[(FORM_KEY_MAP.co[k] || k)];
+      if (cur === '' || cur == null) return;                 // 今が空欄なら「埋めるだけ」なので自動で入れてよい
+      if (norm(cur) !== norm(v)) out.push(map[k]);
+    });
+  };
+  cmp(CO_AUTO_KEYS, _coAutoNorm);
+  cmp(CO_AUTO_NUM_KEYS, _coAutoNormNum);
+  if (('pref' in response) || ('city' in response) || ('address' in response)) {
+    var pick = function(k){ var v = response[k]; return (v === '' || v == null) ? (co[k] || '') : v; };
+    var cur = _coAutoNormAddr(String(co.pref||'') + String(co.city||'') + String(co.address||''));
+    var ans = _coAutoNormAddr(String(pick('pref')) + String(pick('city')) + String(pick('address')));
+    if (cur && ans && cur !== ans) out.push('住所');
+  }
+  return out;
+}
+function _coRespHasKoyou(response){ return !!(response && (('salaryMonthly' in response) || ('salaryHourly' in response) || ('salaryAmt' in response))); }
+function _coAutoImportSkipReason(co, response, formType, submittedAt){
+  if (!co) return '所属機関が見つかりません';
+  // 古い回答は自動で入れない（会社情報が今と違っていることが多い。担当が中身を見て取り込む）
+  if (submittedAt && (Date.now() - new Date(submittedAt).getTime()) > CO_AUTO_MAX_DAYS * 86400000) return '送信から' + CO_AUTO_MAX_DAYS + '日以上たった回答です';
+  if (CO_AUTO_FORM_TYPES.indexOf(String(formType||'')) < 0) return '自動取込の対象外のフォームです';
+  if (response && response.formPart) return '一部だけの回答（' + response.formPart + '）';
+  var diffs = _coAutoImportDiffs(co, response || {});
+  var busy = (typeof cData !== 'undefined' && Array.isArray(cData)) ? cData.filter(function(c){ return c && c.companyId === co.id && CO_AUTO_BUSY_STATUS.indexOf(c.status) >= 0; }) : [];
+  if (busy.length && (diffs.length || _coRespHasKoyou(response))) return '申請中の案件があります（' + (diffs.length ? diffs.join('・') : '雇用条件') + 'が変わる回答）';
+  if (diffs.length) return '今の値と違います（' + diffs.join('・') + '）';
+  return '';
+}
+function _coFormAutoImport(row, msg){
+  try {
+    var coId = (row && row.case_id && row.case_id.indexOf('co_') === 0) ? row.case_id.substring(3) : '';
+    var co = coId ? companies.find(function(x){ return x.id === coId; }) : null;
+    var ft = (row && row.form_type) || 'company';
+    var reason = _coAutoImportSkipReason(co, (row && row.response) || {}, ft, (row && row.submitted_at) || '');
+    if (reason) {
+      if (!_quietOn()) showToast('📝 ' + (msg || '会社フォームの回答あり') + '（自動取込なし：' + reason + '）', 9000);
+      loadCoFormBadges();
+      return;
+    }
+    // 先に取込済みにして「場所取り」をする（ほかのタブ・ほかの人の画面と二重に取り込むと雇用条件セットが2つできるため）
+    _sb.from('form_responses').update({ imported_at: new Date().toISOString() }).eq('id', row.id).is('imported_at', null).select('id').then(function(cr){
+      if (cr.error || !cr.data || !cr.data.length) { loadCoFormBadges(); return; }   // ほかで先に取り込まれた
+      try {
+        importFormResponse(row.id, row.case_id, ft, { auto: true });
+      } catch(e2) {
+        console.warn('[co auto import]', e2);
+        _sb.from('form_responses').update({ imported_at: null }).eq('id', row.id).then(function(){});   // 取り込めなかったので未取込に戻す（画面から消さない）
+        if (!_quietOn()) showToast('📝 ' + (msg || '会社フォームの回答あり') + '（自動取込に失敗：画面で取り込んでください）', 9000);
+        loadCoFormBadges();
+        return;
+      }
+      if (!_quietOn()) showToast('✅ ' + (msg || '会社フォームの回答') + ' → 自動取込しました', 6000);
+      loadCoFormBadges();
+    });
+  } catch(e) {
+    console.warn('[co auto import]', e);
+    if (!_quietOn()) showToast('📝 ' + (msg || '会社フォームの回答あり') + '（手動取込が必要）');
+    loadCoFormBadges();
+  }
+}
+// ===== /会社ヒアリングの回答の自動取込 =====
+
 function handleFormResponseInsert(row) {
   if (!row) return;
   try{ if(row.submitted_at) _hfcSchedule(); }catch(e){window.__ofErr&&__ofErr(e)}   // ver.20261006.18: フォーム回答の確認チップを更新
@@ -183831,9 +183934,8 @@ function handleFormResponseInsert(row) {
     try{ if(row.form_type===T2J_FORM_TYPE && row.case_id && window._t2jIdx){ var _j=(window._t2jIdx[row.case_id]=window._t2jIdx[row.case_id]||{n:0, at:''}); _j.n++; if(row.submitted_at>_j.at) _j.at=row.submitted_at; } }catch(e){window.__ofErr&&__ofErr(e)}
     if (!_quietOn()) showToast('🏗️ ' + msg + '（Saysayの6-3号に入ります）');   // ver.20261110.15
   } else if (isCo) {
-    // 企業フォームはトースト通知のみ
-    if (!_quietOn()) showToast('📝 ' + msg);   // ver.20261110.15
-    loadCoFormBadges();
+    // ver.20261223.19: 会社ヒアリングの回答も自動取込（ユーザー指示「取り込みも自動で」）。取り込めない回答はトーストだけで担当に任せる
+    _coFormAutoImport(row, msg);
   } else {
     _autoImportFormResponse(row, msg);
   }
