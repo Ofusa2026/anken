@@ -7518,7 +7518,7 @@ try{
   window.addEventListener('unhandledrejection', function(ev){ __ofErr(ev && ev.reason, 'promise'); });
 }catch(_){}
 // ===== /エラー記録 =====
-var OFUSA_VERSION = 'ver.20261224.20';
+var OFUSA_VERSION = 'ver.20261224.21';
 // ver.20261221.19: AI（Anthropic）の鍵をブラウザに置かない（セキュリティ診断 中-30）。
 //   ブラウザから api.anthropic.com/v1/messages を呼ぶ所は、ここで中継（Edge Function anken-ai-proxy）に送り替える。
 //   鍵はサーバーにだけあり、ログインした職員のトークンで呼ぶ。本文・返事の形は今までと同じなので、各機能はそのまま動く。
@@ -11148,6 +11148,7 @@ function _bnavSlotPick(){
   document.body.appendChild(ov);
 }
 var WHATS_NEW = [
+  { version:'ver.20261224.21', date:'2026-12-24', notify:false, part:false, items:['🔧 右上の「👤申請人」の数が、催促の画面の数より多く出ることがあったのを直しました（9時の自動催促で送った人も、ページを開いたままだと「今日送る」に数えていました）。ページを読み直したとき・案シスの画面に戻ってきたとき・催促の画面を開いたときに数え直します（開いたままでも10分ごと）'] },
   { version:'ver.20261224.20', date:'2026-12-24', notify:false, part:false, items:['🔧 左のメニューの「NEW」を小さくして、文字が折り返さないようにしました'] },
   { version:'ver.20261224.19', date:'2026-12-24', notify:true, part:false, items:['🆕 左のメニューの<b>「⚠️ 要追完/指摘」「🗂️ 入管記録」</b>で、新しく取り込まれたら数字の横に<b>「NEW」</b>を出すようにしました（画面を開くと消えます）'] },
   { version:'ver.20261224.18', date:'2026-12-24', notify:true, part:false, items:['📣 全体通知は<b>9:00と16:30の2回だけ</b>出すようにしました。「確認しました」を押したら、次の時刻までは出ません（あいだに来た通知は次の時刻にまとめて出ます）','📣 全体通知が何件あっても、<b>1つの画面にまとめて</b>出します（「確認しました」1回で全部既読）'] },
@@ -20052,6 +20053,13 @@ setTimeout(function(){ _refreshActiveQuietWindow(); }, 6000);
 setInterval(function(){ try{ if(typeof _isKanriReadonly==='function' && _isKanriReadonly()) return; }catch(e){window.__ofErr&&__ofErr(e)} _updateQuietReqBadge(); }, 180000);
 setTimeout(function(){ _updateQuietReqBadge(); }, 6500);
 setInterval(function(){ _refreshQuietRemainBadge(); }, 300000);
+setInterval(function(){ try{ if(typeof updatePersonDocAlertBadge==='function') updatePersonDocAlertBadge(); }catch(e){} }, 600000);   // ver.20261224.21: 右上の申請人の数を10分ごとに数え直す
+// ver.20261224.21: ほかのタブ・アプリから案シスに戻ってきたときも、送った記録を読み直して右上の数を合わせる（1分以上たっていれば）
+document.addEventListener('visibilitychange', function(){ try{
+  if(document.visibilityState!=='visible' || !window._rm || !window._rm.sentP || window._pdaSentLoading) return;
+  if((Date.now()-(window._rm.sentPAt||0))<60000 || typeof _rmLoadSentP!=='function') return;
+  window._pdaSentLoading=1; Promise.resolve(_rmLoadSentP([], true)).then(function(){ window._pdaSentLoading=0; }, function(){ window._pdaSentLoading=0; });
+}catch(e){} });
 setTimeout(function(){ _refreshQuietRemainBadge(); }, 7000);
 // 案件依頼強制表示プッシュ（管理部から受信トレイの案件依頼を担当者に通知）
 setInterval(function(){ _checkIntakeForcePush(); }, 300000);
@@ -128745,6 +128753,9 @@ function updatePersonDocAlertBadge() {
   // ver.20261222.19: 「前回の催促（送った記録）」と「自動催促ON」が読めていないうちは数えない。
   //   読めていないと、今日もう送った人・自動で送る人まで「今日送る」に入り、未回答の総数に近い数が出てしまう
   var _pdaReady=(window._autoRemindOkMap!==null) && !!(window._rm && window._rm.sentP);
+  // ver.20261224.21: 送った記録が古い（10分以上前）ときは読み直す。9時の自動催促のあとも、ページを開いたときの記録のまま数えて、右上の数が画面より多くなっていた
+  try{ if(_pdaReady && (Date.now()-(window._rm.sentPAt||0))>=600000 && !window._pdaSentLoading && typeof _rmLoadSentP==='function' && typeof DB_READY!=='undefined' && DB_READY){
+    window._pdaSentLoading=1; Promise.resolve(_rmLoadSentP([], true)).then(function(){ window._pdaSentLoading=0; updatePersonDocAlertBadge(); }, function(){ window._pdaSentLoading=0; }); } }catch(e){window.__ofErr&&__ofErr(e)}
   if(!_pdaReady){
     try{
       if(window._autoRemindOkMap===null && typeof _loadAutoRemindFlags==='function' && !window._pdaFlagLoading && typeof DB_READY!=='undefined' && DB_READY){
@@ -129425,6 +129436,7 @@ async function _rmLoadSentP(ids, force){
   if(!force && window._rm.sentP && (Date.now()-window._rm.sentPAt)<60000 && all.every(function(x){ return have[x]; })) return window._rm.sentP;
   var m=await _rmQuerySent(all);
   window._rm.sentP=m; window._rm.sentPAt=Date.now(); window._rm.sentPIds=want;
+  try{ setTimeout(function(){ if(typeof updatePersonDocAlertBadge==='function') updatePersonDocAlertBadge(); }, 0); }catch(e){}   // ver.20261224.21: 読み直したら右上の数も合わせる
   return m;
 }
 // ver.20261014.21: 1件だけ読み直して、ほかの人の記録は残す（案件ごとの催促の小窓）
