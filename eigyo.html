@@ -344,7 +344,7 @@ tr.row-over:hover,tr.row-soon:hover{background:#fde8e8;}
     <div>
       <h1 class="page-title">営業管理システム</h1>
       <div class="page-subtitle">登録支援機関登録簿ベースの新規開拓リスト</div>
-      <div class="ver">ver.20261217.02</div>
+      <div class="ver">ver.20261224.01</div>
     </div>
     <div class="toolbar" style="display:none;"></div>
   </div>
@@ -652,7 +652,7 @@ tr.row-over:hover,tr.row-soon:hover{background:#fde8e8;}
     <h2 id="ppTitle" style="margin:0;font-size:17px;color:var(--accent);">提案金額</h2>
     <button class="btn btn-sm" onclick="closeProposal()">✕</button>
   </div>
-  <div class="sub" style="font-size:11.5px;margin-bottom:6px;">金額は<b>税抜</b>で入力します（料金表PDFでは税込で表示）。標準と違う金額は黄色になります。チェックを外した項目はPDFに載りません。空欄は「要相談」になります。</div>
+  <div class="sub" style="font-size:11.5px;margin-bottom:6px;">金額は<b>税抜</b>で入力します（料金表PDFでは税込で表示）。標準と違う金額は黄色になります。チェックを外した項目はPDFに載りません。空欄は「要相談」になります。<b>固定／変動</b>は案シスの単価マスタにそのまま入ります。</div>
   <div id="ppStatus" style="font-size:11.5px;margin-bottom:4px;"></div>
   <div id="ppMsg" class="msg"></div>
   <div id="ppList"></div>
@@ -5039,9 +5039,9 @@ function togglePricePush(id, on){
 /* ===== ver.20261029.08: 会社ごとの提案金額（eigyo_leads.proposal_prices）=====
    ・金額は税抜で入力（案シスの単価マスタと同じ）。料金表PDFでは×1.1の税込で表示する
    ・料金表PDF：事務所案内のレイアウトで「事務所案内_料金表 -○○様」を出す
-   ・案シス反映：在留資格と申請種別がはっきりしている項目だけ eigyo_price_items に push_to_anken=true で入れる
-     （案シス側の「営業管理システムから取得」で単価マスタに未承認で取り込まれる）
-   ・自動反映：その会社の最初の案件が案シスに入ったら（_anshisSync）、未反映の提案金額を同じ流れで送る */
+   ・案シス反映（ver.20261224.01〜）：「案シスへ反映」ボタンで、在留資格と申請種別がはっきりしている項目を案シスの単価マスタ（price_rules）に未承認で直接入れる
+   ・自動反映：その会社の最初の案件が案シスに入ったら（_anshisSync）、未反映の提案金額を eigyo_price_items に push_to_anken=true で入れる
+     （人が見ていないので単価マスタは直接さわらない。案シス側の「営業管理システムから取得」で取り込む） */
 var PP_STD = [
   {sec:'特定技能1号・特定技能2号', sub:'申請のみ', items:[
     {k:'tg_nin', label:'在留資格認定証明書交付申請費用', price:50000, visa:['特定技能1号','特定技能2号'], app:'認定'},
@@ -5074,10 +5074,10 @@ var PP_STD = [
     {k:'ot_eijyu', label:'永住許可申請', stamp:'＊別途発行手数料', price:null}
   ]}
 ];
-var _pp = null;   // {items:{k:{price,show}}, pushed_at, updated_at}
+var _pp = null;   // {items:{k:{price,show,vari}}, pushed_at, pushed_to('master'＝単価マスタに直接), updated_at}
 function _ppStdItem(k){ var f=null; PP_STD.forEach(function(s){ s.items.forEach(function(it){ if(it.k===k) f=it; }); }); return f; }
 function _ppStd(it){ return it.price; }
-function _ppVal(it){ var v=(_pp.items||{})[it.k]||{}; return { price:(v.price===undefined?_ppStd(it):v.price), show:(v.show===undefined?!it.off:!!v.show) }; }
+function _ppVal(it){ var v=(_pp.items||{})[it.k]||{}; return { price:(v.price===undefined?_ppStd(it):v.price), show:(v.show===undefined?!it.off:!!v.show), vari:!!v.vari }; }
 function _ppYen(n){ return Number(n||0).toLocaleString(); }
 function _ppIncl(n){ return Math.round(Number(n||0)*1.1); }
 function openProposal(){
@@ -5092,6 +5092,7 @@ function closeProposal(){ el('ppOv').classList.remove('on'); el('ppBox').style.d
 document.addEventListener('keydown',function(e){ if(e.key==='Escape' && el('ppBox') && el('ppBox').style.display==='block') closeProposal(); });
 function ppSet(k, field, v){
   _pp.items[k] = _pp.items[k] || {};
+  if(field==='vari'){ _pp.items[k].vari = (v===true||v==='true'); var sel=el('ppVar_'+k); if(sel) sel.style.background=_pp.items[k].vari?'#fff7e6':'#fff'; return; }
   if(field==='show') _pp.items[k].show = !!v;
   else { var s=String(v).replace(/[,，\s]/g,''); _pp.items[k].price = (s===''? null : (parseInt(s,10)||0)); }
   var it=_ppStdItem(k), c=el('ppIncl_'+k), val=_ppVal(it);
@@ -5115,14 +5116,17 @@ function renderProposal(){
         +'<td style="padding:6px 4px;">◆ '+esc(it.label)+(it.stamp?'<div class="sub" style="font-size:10.5px;">'+esc(it.stamp)+'</div>':'')
         +  (it.visa?'<div class="sub" style="font-size:10px;color:#2b6cb0;">案シス連携：'+esc(it.visa.join('・'))+(it.app?' ／ '+esc(it.app):'')+'</div>':'')+'</td>'
         +'<td style="width:130px;padding:6px 4px;text-align:right;"><input type="text" inputmode="numeric" id="ppIn_'+it.k+'" value="'+(v.price==null?'':v.price)+'" placeholder="要相談" oninput="ppSet(\''+it.k+'\',\'price\',this.value)" style="width:110px;padding:5px 7px;border:1px solid var(--line);border-radius:6px;text-align:right;background:'+(changed?'#fff7e6':'#fff')+';"><div class="sub" style="font-size:10px;">標準 '+(sp==null?'要相談':_ppYen(sp))+'</div></td>'
+        +'<td style="width:70px;padding:6px 4px;text-align:center;">'+(it.visa?'<select id="ppVar_'+it.k+'" title="案シスの単価マスタに入れるときの区分（変動＝⚠️要確認）" onchange="ppSet(\''+it.k+'\',\'vari\',this.value)" style="padding:4px 3px;border:1px solid var(--line);border-radius:6px;font-size:12px;background:'+(v.vari?'#fff7e6':'#fff')+';"><option value="false"'+(v.vari?'':' selected')+'>固定</option><option value="true"'+(v.vari?' selected':'')+'>変動</option></select>':'')+'</td>'
         +'<td style="width:110px;padding:6px 4px;text-align:right;font-size:11px;color:#475569;" id="ppIncl_'+it.k+'">'+(v.price==null?'要相談':'税込 '+_ppYen(_ppIncl(v.price))+'円')+'</td>'
         +'</tr>';
     });
     h+='</table>';
   });
   el('ppList').innerHTML=h;
-  var st = _pp.pushed_at ? '<span style="color:#276749;font-weight:700;">✅ 案シスへ反映済み（'+esc(String(_pp.pushed_at).slice(0,10))+'）</span>'
-                         : '<span class="sub">案シスへは未反映（最初の案件が案シスに入ると自動で反映されます）</span>';
+  // ver.20261224.01: 単価マスタに直接入れたもの（pushed_to='master'）と、取り込み待ちに送っただけのものを分けて出す
+  var st = !_pp.pushed_at ? '<span class="sub">案シスへは未反映（最初の案件が案シスに入ると、自動で案シスの取り込み待ちに送られます）</span>'
+    : (_pp.pushed_to==='master' ? '<span style="color:#276749;font-weight:700;">✅ 案シスの単価マスタへ反映済み（'+esc(String(_pp.pushed_at).slice(0,10))+'）</span>'
+                                : '<span style="color:#b45309;font-weight:700;">📤 案シスへ送信済み（'+esc(String(_pp.pushed_at).slice(0,10))+'）</span><span class="sub">　単価マスタに入っているかは案シスで確認してください</span>');
   el('ppStatus').innerHTML = st + (_pp.updated_at?'<span class="sub">　最終保存 '+esc(String(_pp.updated_at).slice(0,16).replace('T',' '))+'</span>':'');
 }
 function _ppPayload(){
@@ -5130,6 +5134,7 @@ function _ppPayload(){
     var it=_ppStdItem(k); if(!it) return; var v=_ppVal(it), o={};
     if(v.price!==_ppStd(it)) o.price=v.price;
     if(v.show!==!it.off) o.show=v.show;
+    if(v.vari) o.vari=true;
     if(Object.keys(o).length) out[k]=o;
   });
   return out;
@@ -5140,6 +5145,7 @@ function saveProposal(cb){
   var changed = JSON.stringify(_ppPayload()) !== JSON.stringify(_old.items||{});
   var wasPushed = !!_pp.pushed_at;
   var rec = { items:_ppPayload(), updated_at:new Date().toISOString(), pushed_at:(changed?null:(_pp.pushed_at||null)) };
+  if(!changed && _pp.pushed_at && _pp.pushed_to) rec.pushed_to=_pp.pushed_to;
   _sb.from('eigyo_leads').update({ proposal_prices:rec }).eq('reg_no', curLead.reg_no).then(function(r){
     if(r.error){ showMsg('ppMsg','保存に失敗しました：'+r.error.message,'err'); return; }
     curLead.proposal_prices=rec; _pp=JSON.parse(JSON.stringify(rec)); renderProposal();
@@ -5157,7 +5163,7 @@ function _ppRows(lead, p){
   PP_STD.forEach(function(s){ s.items.forEach(function(it){
     if(!it.visa) return; var v=_ppVal(it); if(v.price==null || !v.show) return;
     it.visa.forEach(function(vs){ rows.push({ channel:'via', org_key:org, visa:vs, app_type:it.app, unit_price:v.price,
-      stamp_price:null, stamp_count:null, billing_to:null, kb:null, variable_flag:false,
+      stamp_price:null, stamp_count:null, billing_to:null, kb:null, variable_flag:!!v.vari,
       note:'営シス提案金額（'+lead.reg_no+'）', is_active:true, push_to_anken:true }); });
   }); });
   _pp=bak; return rows;
@@ -5173,17 +5179,78 @@ function _ppPush(lead, p){
     });
   });
 }
+/* ver.20261224.01: 「案シスへ反映」で案シスの単価マスタ（price_rules）に直接入れる
+   ・同じ機関×区分×在留資格×申請種別（分野なし）の単価が無ければ追加、1件だけあって金額か固定／変動が違えば上書き。どちらも未承認
+   ・同じ内容の単価はさわらない（承認済みのまま）
+   ・🔒ロック中・人数で変わる単価・同じ条件が2件以上あるものは上書きしない（画面に出して案シスで直してもらう） */
+function _ppVisaKey(x){ x=String(x||'').normalize('NFKC').replace(/\s/g,''); return /^技術・?人文知識・?国際業務$/.test(x)?'技人国':x; }
+function _ppLbl(x){ return x.visa+(x.app_type?'・'+x.app_type.replace('_','（')+(x.app_type.indexOf('_')>=0?'）':''):''); }
+function _ppPlan(lead, p){
+  var rows=_ppRows(lead, p), plan={rows:rows, org:rows.length?rows[0].org_key:'', ins:[], upd:[], same:[], skip:[]};
+  if(!rows.length) return Promise.resolve(plan);
+  return _sb.from('price_rules').select('*').eq('org_key', plan.org).then(function(r){
+    if(r.error) throw r.error;
+    rows.forEach(function(x){
+      var c=(r.data||[]).filter(function(e){ return (e.channel||'via')===x.channel && !e.field && _ppVisaKey(e.visa)===_ppVisaKey(x.visa) && String(e.app_type||'')===String(x.app_type||''); });
+      if(!c.length){ plan.ins.push(x); return; }
+      if(c.some(function(e){ return Number(e.unit_price)===Number(x.unit_price) && !!e.variable_flag===!!x.variable_flag; })){ plan.same.push(x); return; }
+      var why = c.some(function(e){ return e.billing_locked; }) ? '🔒ロック中'
+              : c.some(function(e){ var t=e.tiers; if(typeof t==='string'){ try{ t=JSON.parse(t); }catch(_e){ t=null; } } return Array.isArray(t)&&t.length; }) ? '人数で変わる単価'
+              : c.length>1 ? '同じ条件の単価が'+c.length+'件' : '';
+      if(why) plan.skip.push({x:x, why:why, cur:c[0]}); else plan.upd.push({x:x, cur:c[0]});
+    });
+    return plan;
+  });
+}
+function _ppApply(lead, p, plan){
+  var now=new Date().toISOString(), by=me?String(me):null;
+  var log=function(rows){ return rows.length ? _sb.from('price_rules_log').insert(rows).then(function(r){ if(r&&r.error) console.warn('[提案金額] 記録', r.error.message); }) : Promise.resolve(); };
+  var ins=plan.ins.map(function(x){ return { channel:x.channel, org_key:x.org_key, visa:x.visa, app_type:x.app_type, unit_price:x.unit_price,
+    stamp_price:null, stamp_count:null, billing_to:null, kb:null, variable_flag:x.variable_flag, note:x.note, approved:false, updated_by:by }; });
+  return (ins.length ? _sb.from('price_rules').insert(ins).select() : Promise.resolve({data:[]})).then(function(r){
+    if(r.error) throw r.error;
+    return log((r.data||[]).map(function(row){ return { rule_id:row.id, org_key:row.org_key, action:'insert', before:null, after:row, changed_by:by }; }));
+  }).then(function(){
+    return Promise.all(plan.upd.map(function(u){
+      var nt=String(u.cur.note||''); if(nt.indexOf(u.x.note)<0) nt=(nt?nt+'／':'')+u.x.note;
+      var ch={ unit_price:u.x.unit_price, variable_flag:u.x.variable_flag, note:nt, approved:false, approved_by:null, approved_at:null, updated_by:by, updated_at:now };
+      return _sb.from('price_rules').update(ch).eq('id', u.cur.id).then(function(r){ if(r.error) throw r.error; return { rule_id:u.cur.id, org_key:plan.org, action:'update', before:u.cur, after:Object.assign({},u.cur,ch), changed_by:by }; });
+    })).then(log);
+  }).then(function(){
+    // 前に送って案シスで未取得のままの分は消す（二重取り込み防止）。今回の分は取得済みの控えとして残す
+    return _sb.from('eigyo_price_items').delete().eq('org_key', plan.org).eq('note','営シス提案金額（'+lead.reg_no+'）').eq('push_to_anken',true).is('pushed_at',null).then(function(r){
+      if(r&&r.error) throw r.error;
+      var done=plan.ins.concat(plan.upd.map(function(u){ return u.x; }));
+      if(!done.length) return;
+      return _sb.from('eigyo_price_items').insert(done.map(function(x){ return Object.assign({},x,{pushed_at:now, pushed_by:by}); })).then(function(r2){ if(r2&&r2.error) console.warn('[提案金額] 控え', r2.error.message); });
+    });
+  }).then(function(){
+    var rec=Object.assign({}, p, {pushed_at:now, pushed_to:'master'});
+    return _sb.from('eigyo_leads').update({proposal_prices:rec}).eq('reg_no', lead.reg_no).then(function(u){ if(u.error) throw u.error; return rec; });
+  });
+}
+var _ppBusy=false;
 function pushProposal(){
-  if(!curLead) return;
-  if(!curLead.support_org_id && !confirm('この会社はまだ案シスの登録支援機関とひもづいていません。\n機関名「'+(curLead.name||'')+'」で送りますか？')) return;
+  if(!curLead || _ppBusy) return;
+  if(!curLead.support_org_id && !confirm('この会社はまだ案シスの登録支援機関とひもづいていません。\n機関名「'+(curLead.name||'')+'」で単価マスタに入れますか？')) return;
+  var lead=curLead;
   saveProposal(function(){
-    var n=_ppRows(curLead, _pp).length;
-    if(!n){ showMsg('ppMsg','案シスへ送れる項目（在留資格と申請種別がある項目）がありません','err'); return; }
-    if(!confirm(n+'件の単価を案シスへ送ります。\n案シス側の「営業管理システムから取得」で単価マスタに未承認で取り込まれます。')) return;
-    _ppPush(curLead, curLead.proposal_prices).then(function(res){
-      curLead.proposal_prices=res.rec; _pp=JSON.parse(JSON.stringify(res.rec)); renderProposal();
-      showMsg('ppMsg','✅ '+res.n+'件を案シスへ送りました（案シス側で取得・承認してください）','ok');
-    }).catch(function(e){ showMsg('ppMsg','反映に失敗しました：'+(e.message||e),'err'); });
+    if(_ppBusy) return; _ppBusy=true;
+    var yen=function(x){ return _ppYen(x.unit_price)+'円'+(x.variable_flag?'（変動）':''); };
+    _ppPlan(lead, lead.proposal_prices).then(function(plan){
+      if(!plan.rows.length){ showMsg('ppMsg','案シスへ入れられる項目（在留資格と申請種別がある項目）がありません','err'); return; }
+      var skipTxt=plan.skip.map(function(k){ return '・'+_ppLbl(k.x)+'：'+yen(k.cur)+' のまま（'+k.why+'）'; }).join('\n');
+      var q='「'+plan.org+'」の単価を案シスの単価マスタに入れます。\n\n追加 '+plan.ins.length+'件・上書き '+plan.upd.length+'件・変更なし '+plan.same.length+'件'
+        +(plan.upd.length?'\n\n【上書き】承認済みのものも未承認に戻ります\n'+plan.upd.map(function(u){ return '・'+_ppLbl(u.x)+'：'+yen(u.cur)+' → '+yen(u.x); }).join('\n'):'')
+        +(skipTxt?'\n\n【上書きしません】変えるときは案シスの単価マスタで直してください\n'+skipTxt:'')
+        +'\n\n入れた単価は未承認です。案シスで承認されると決定報告に使われます。';
+      if(!confirm(q)) return;
+      return _ppApply(lead, lead.proposal_prices, plan).then(function(rec){
+        lead.proposal_prices=rec;
+        if(curLead===lead){ _pp=JSON.parse(JSON.stringify(rec)); renderProposal(); }
+        showMsg('ppMsg','✅ 案シスの単価マスタに反映しました（追加 '+plan.ins.length+'件・上書き '+plan.upd.length+'件・変更なし '+plan.same.length+'件'+(plan.skip.length?'・上書きしなかったもの '+plan.skip.length+'件':'')+'）。'+((plan.ins.length||plan.upd.length)?'案シスで承認してください':''),'ok');
+      });
+    }).catch(function(e){ showMsg('ppMsg','反映に失敗しました：'+(e.message||e)+'（もう一度押しても二重には入りません）','err'); }).then(function(){ _ppBusy=false; });
   });
 }
 /* 自動反映：案シスで案件が始まった会社の未反映の提案金額を送る（_anshisSync から呼ぶ） */
