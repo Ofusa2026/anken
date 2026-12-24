@@ -284,7 +284,7 @@ td{padding:9px 10px;border-bottom:1px solid #edf2f7;vertical-align:top;}
     <div>
       <h1 class="page-title" id="pageTitle">応募者一覧</h1>
       <div class="page-subtitle" id="pageSub">中途採用の面接記録（質問と回答・評価・結果）</div>
-      <div class="ver">ver.20261224.03</div>
+      <div class="ver">ver.20261224.04</div>
     </div>
     <div class="toolbar"><button class="btn" onclick="openHp()">📩 HP応募を取込</button><button class="btn" onclick="openCal()">📅 カレンダーから取込 <span id="tbCal" class="badge" style="display:none;background:#e53e3e;color:#fff;margin-left:4px;">0</span></button><button class="btn btn-primary" onclick="openNew()">＋ 新規登録</button></div>
   </div>
@@ -1072,13 +1072,13 @@ var MAIL_DEF={
   saiyo2:{ subject:'{用件}（大房行政書士法人）', cc:'mail@gyosei-cambo.com',
     body:'{姓}様\n\nお世話になっております。\n大房行政書士法人の{担当}です。\n\n{書き出し}\n以下の条件にて採用通知をお送りいたします。\n内容をご確認いただき、内定を承諾いただける場合は、その旨をご返信いただけますと幸いです。\n\n■ 雇用条件\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n１．職種　　　：{職種}\n２．勤務開始日：{勤務開始日}（調整可能）\n３．勤務場所　：{勤務場所}\n４．給与　　　：{給与}\n５．手当　　　：{手当}\n６．就業時間　：{就業時間} ※初日は{初日時刻}に出社をお願いします\n７．雇用形態　：{雇用形態}\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n{入社書類}\n{姓}様と一緒に働けることを、一同楽しみにしております。\n何卒よろしくお願い申し上げます。\n\n大房行政書士法人\n{担当氏名}' }
 };
-// CCに足せる人。アドレスは公開ファイルに書かず、職員の表（users）から読む
+// CCに足せる人。アドレスは公開ファイルに書かず、社内は職員の表（users）、社外（社労士の矢野先生）は mensetsu_settings の cc_extra から読む
 var CC_NAMES=['中林俊介','亀谷潤','町田善洋'], CC_P=[];
 var MAIL_TPL=null, mailType='ichiji', mailPos='', mailFrom='', mlEdited=false, mlStale=false, mlOut=false, mlFor=null;
 function mailSettings(){
   if(MAIL_TPL) return Promise.resolve();
   return Promise.all([
-    _sb.from('mensetsu_settings').select('key,value').in('key',Object.keys(MAIL_DEF).map(function(k){ return 'mail_'+k; })),
+    _sb.from('mensetsu_settings').select('key,value').in('key',Object.keys(MAIL_DEF).map(function(k){ return 'mail_'+k; }).concat('cc_extra')),
     _sb.from('users').select('name,email')
   ]).then(function(r){
     if(r[0].error) throw r[0].error;
@@ -1090,6 +1090,7 @@ function mailSettings(){
     var us=(r[1].data||[]).filter(function(u){ return u.email; }), low=me.toLowerCase();
     mailFrom=((us.find(function(u){ return u.email.toLowerCase()===low; })||{}).name||'').replace(/[\s　]+/g,' ').trim();
     CC_P=CC_NAMES.map(function(n){ var u=us.find(function(x){ return (x.name||'').replace(/[\s　]/g,'')===n; }); return u&&u.email.toLowerCase()!==low?{name:n.slice(0,2),email:u.email}:null; }).filter(Boolean);
+    try{ JSON.parse(((r[0].data||[]).find(function(x){ return x.key==='cc_extra'; })||{}).value||'[]').forEach(function(x){ if(x&&x.name&&x.email) CC_P.push({name:x.name,email:x.email,ext:true}); }); }catch(e){}
   });
 }
 function openMail(type,pos){
@@ -1105,6 +1106,7 @@ function openMail(type,pos){
     var who=cur.id||cur;
     if(mlFor!==who){
       mlFor=who; el('mlFrom').value=mailFrom||'';
+      el('mlCc').value=ccNow().filter(function(x){ return !CC_P.some(function(p){ return p.ext && p.email.toLowerCase()===x.toLowerCase(); }); }).join(', ');   // 社外の人は、応募者ごとに選び直す
       el('mlNext').value=''; el('mlFirst').value='1'; el('mlDocs').value='1';
     }
     mlEdited=false; setMailType(type); el('mailModal').classList.add('on');
@@ -1135,10 +1137,10 @@ function setCc(){
 }
 function drawCc(){
   el('mlCcP').innerHTML=CC_P.map(function(p,i){ var on=ccHas(p.email); return '<button type="button" class="'+(on?'on':'')+'" title="'+esc(p.email)+'" onclick="toggleCc('+i+')">'+(on?'✓ ':'＋ ')+esc(p.name)+'</button>'; }).join('')+
-    (CC_P.length>1?'<button type="button" onclick="allCc()">全員入れる</button>':'')||'<span class="sub">足せる人がいません</span>';
+    (CC_P.filter(function(p){ return !p.ext; }).length>1?'<button type="button" onclick="allCc()">社内の全員</button>':'')||'<span class="sub">足せる人がいません</span>';
 }
 function toggleCc(i){ var e=CC_P[i].email; el('mlCc').value=(ccHas(e)?ccNow().filter(function(x){ return x.toLowerCase()!==e.toLowerCase(); }):ccNow().concat(e)).join(', '); drawCc(); }
-function allCc(){ CC_P.forEach(function(p){ if(!ccHas(p.email)) el('mlCc').value=ccNow().concat(p.email).join(', '); }); drawCc(); }
+function allCc(){ CC_P.forEach(function(p){ if(!p.ext && !ccHas(p.email)) el('mlCc').value=ccNow().concat(p.email).join(', '); }); drawCc(); }
 function ccList(){ return MAIL_TPL[mailType].cc.split(/[,、\s]+/).filter(function(x){ return x && x.toLowerCase()!==me.toLowerCase(); }).join(', '); }
 function wareki(s){ var p=s.split('-'); return '令和'+(p[0]-2018)+'年'+(+p[1])+'月'+(+p[2])+'日'; }
 function jaDate(s){ var p=s.split('-'); return (+p[1])+'月'+(+p[2])+'日（'+'日月火水木金土'[new Date(s+'T00:00:00').getDay()]+'）'; }
