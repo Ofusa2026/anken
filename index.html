@@ -7518,7 +7518,7 @@ try{
   window.addEventListener('unhandledrejection', function(ev){ __ofErr(ev && ev.reason, 'promise'); });
 }catch(_){}
 // ===== /エラー記録 =====
-var OFUSA_VERSION = 'ver.20261224.17';
+var OFUSA_VERSION = 'ver.20261224.18';
 // ver.20261221.19: AI（Anthropic）の鍵をブラウザに置かない（セキュリティ診断 中-30）。
 //   ブラウザから api.anthropic.com/v1/messages を呼ぶ所は、ここで中継（Edge Function anken-ai-proxy）に送り替える。
 //   鍵はサーバーにだけあり、ログインした職員のトークンで呼ぶ。本文・返事の形は今までと同じなので、各機能はそのまま動く。
@@ -11148,6 +11148,7 @@ function _bnavSlotPick(){
   document.body.appendChild(ov);
 }
 var WHATS_NEW = [
+  { version:'ver.20261224.18', date:'2026-12-24', notify:true, part:false, items:['📣 全体通知は<b>9:00と16:30の2回だけ</b>出すようにしました。「確認しました」を押したら、次の時刻までは出ません（あいだに来た通知は次の時刻にまとめて出ます）','📣 全体通知が何件あっても、<b>1つの画面にまとめて</b>出します（「確認しました」1回で全部既読）'] },
   { version:'ver.20261224.17', date:'2026-12-24', notify:true, part:true, items:['📄 取引基本契約書のタスクで、<b>企業向けの送付状（かがみ）も一緒に印刷</b>できるようにしました。ボタンを［🖨 送付状＋契約書2部を印刷］に変え、<b>1枚目が送付状・そのあとに契約書2部</b>がつながって出ます（部数は1のまま印刷してください）','✉️ 送付状は会社名・担当者名を自動で入れます（宛名は「●●御中」、担当者名が分かるときは「○○様」）。差出人は大房行政書士法人の住所・電話です。押印した2通の<b>一番上に重ねて</b>、返信用レターパックと一緒に封入してください'] },
   { version:'ver.20261224.16', date:'2026-12-24', notify:true, part:false, items:['📜 書類が全部そろった案件は<b>「🇯🇵 日本側でやること」から外して、新しいタブ「📜 そろった（履歴）」</b>に出すようにしました（お礼を送る／送らずに確認済みにすると消えます）','🐛 人材の書類がそろっているのに、日本側でやることで<b>「📭 未提出 11」と全部未提出に見える</b>ことがあったのを直しました（書類チェックを読む前に数えていました。読んでから数えます）'] },
   { version:'ver.20261224.15', date:'2026-12-24', notify:true, part:false, items:['👤 要追完/指摘で、<b>案件に紐づいていない追完にも「担当（見込み）」</b>を出すようにしました。同じ申請人の案件、消された案件の記録（受付番号から）、メールに出てくる所属機関・登録支援機関（例：さくらプランニング→神出）から出します','👤 担当別のボタンの数と絞り込みにも、この見込みの担当を入れます'] },
@@ -148986,7 +148987,7 @@ function _moveMailDataBody(skipPdf){
     var noticeMsg = 'お疲れさまです。' + '\n' + 'Gmail取込のPDF格納➡データ取込完了しております。紐づけ及び対応をお願いいたします。';
     var sentBy = (typeof currentUser !== 'undefined' && currentUser) ? currentUser : '';
     try{
-      if (typeof _showNoticeModal === 'function') _showNoticeModal([{message: noticeMsg, sent_by: sentBy, created_at: new Date().toISOString()}], 0);
+      if (typeof _showNoticeModal === 'function' && (typeof _noticeSlotDue!=='function' || _noticeSlotDue())) _showNoticeModal([{message: noticeMsg, sent_by: sentBy, created_at: new Date().toISOString()}], 0);   // ver.20261224.18: 9:00／16:30 以外は自分にも出さない
     }catch(e){ console.warn('[notice] local popup err:', e); }
     if (DB_READY) {
       _sb.from('notices').insert({
@@ -149008,6 +149009,30 @@ function _moveMailDataBody(skipPdf){
     }
   }
 }
+
+// ===== ver.20261224.17: 全体通知は 9:00 と 16:30 の2回だけ出す（「確認しました」を押したら次の時刻まで出さない）・何件あっても1つの画面にまとめる =====
+var NOTICE_SLOTS=[[9,0],[16,30]];
+function _noticeSlotStart(now){
+  // 日本時間で数える（カンボジアの方のパソコンでも 9:00／16:30 は日本時間）
+  var ms=(now?now.getTime():Date.now()), J=9*3600000, j=new Date(ms+J), best=null;
+  for(var d=0; d<2 && !best; d++){
+    for(var i=NOTICE_SLOTS.length-1;i>=0;i--){ var t=Date.UTC(j.getUTCFullYear(), j.getUTCMonth(), j.getUTCDate()-d, NOTICE_SLOTS[i][0], NOTICE_SLOTS[i][1])-J; if(t<=ms){ best=new Date(t); break; } } }
+  return best;
+}
+function _noticeSlotDue(){
+  try{ var st=_noticeSlotStart(); if(!st) return false; var ack=Number(localStorage.getItem('ofusa_noticeAckAt')||0); return ack < st.getTime(); }catch(e){ return true; }
+}
+function _noticeAckNow(){ try{ localStorage.setItem('ofusa_noticeAckAt', String(Date.now())); }catch(e){} }
+function _noticeMergeAll(groups){
+  if(!groups || groups.length<2) return groups;
+  var f=function(t){ return t ? new Date(t).toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}) : ''; };
+  var ids=[], first=null, auto=null;
+  groups.forEach(function(g){ (g._ids&&g._ids.length?g._ids:(g.id?[g.id]:[])).forEach(function(x){ ids.push(x); }); if(!first || String(g._first||g.created_at)<String(first)) first=g._first||g.created_at; if(NOTICE_GROUP_TYPES[g.notice_type]) auto=g; });
+  var msg=groups.slice().reverse().map(function(g){ return '■ '+(g.sent_by||(NOTICE_GROUP_TYPES[g.notice_type]?'🤖 自動送付':''))+'（'+f(g.created_at)+'）\n'+String(g.message||'').trim(); }).join('\n\n──────────\n\n');
+  var last=groups[groups.length-1];
+  return [Object.assign({}, last, { message:msg, _ids:ids, _first:first, _merged:groups.length, _older:(auto&&auto._older)||[], notice_type:(auto?auto.notice_type:last.notice_type), sent_by:'全体通知 '+groups.length+'件' })];
+}
+setInterval(function(){ try{ if(_noticeSlotDue() && !document.getElementById('forceNoticeModal')) checkAndShowNotices(); }catch(e){} }, 5*60*1000);
 
 // ===== 全員強制表示の通知チェック =====
 function checkAndShowNotices(){
@@ -149033,6 +149058,8 @@ function checkAndShowNotices(){
     if (unseen.length === 0) return;
     // ver.20261204.04: 同じ文面の未読はまとめて、いちばん新しい1件だけ出す（「確認しました」1回で全部既読）
     unseen = _noticeGroupSame(unseen);
+    if (!_noticeSlotDue()) return;   // ver.20261224.17: 9:00 と 16:30 だけ
+    unseen = _noticeMergeAll(unseen);   // ver.20261224.17: 何件あっても1つにまとめる
     if (_quietOn()) return;   // ver.20261110.15: 静音枠中は出さない（終わったら _quietResume が出し直す）
     console.log('[notice] unseen count:', unseen.length);
     _showNoticeModal(unseen, 0);
@@ -149110,7 +149137,7 @@ function _showNoticeModal(notices, idx){
   dup.className = 'notice-dup-note';
   dup.style.cssText = 'font-size:11.5px;color:#475569;background:#f1f5f9;border:1px solid #cbd5e1;border-radius:8px;padding:6px 10px;margin:-8px 0 12px;flex-shrink:0;' + (modal._ids.length > 1 ? '' : 'display:none;');
   var _isType = !!NOTICE_GROUP_TYPES[n.notice_type];
-  if (modal._ids.length > 1) dup.textContent = _noticeDupNoteText(modal._ids, modal._first, n.created_at, _isType);
+  if (modal._ids.length > 1) dup.textContent = n._merged ? ('全体通知 '+n._merged+' 件をまとめて出しています。「確認しました」でまとめて既読になります（次は 9:00／16:30 に出ます）') : _noticeDupNoteText(modal._ids, modal._first, n.created_at, _isType);
   box.appendChild(dup);
   // ver.20261214.08: 前の回の通知（たたんで出す）
   if (_isType && n._older && n._older.length) {
@@ -149141,6 +149168,7 @@ function _showNoticeModal(notices, idx){
   okBtn.style.cssText = 'padding:10px 24px;background:#dc2626;color:white;border:none;border-radius:10px;font-size:13px;font-weight:800;cursor:pointer;';
   okBtn.onclick = function(e){
     e.stopPropagation();
+    if (modal._ids.length) _noticeAckNow();   // ver.20261224.17: 次の時刻（9:00／16:30）まで出さない
     okBtn.disabled = true;
     okBtn.textContent = '保存中...';
     okBtn.style.opacity = '0.5';
@@ -149232,6 +149260,8 @@ function _setupNoticeRealtime(){
         return;
       }
       if (_quietOn()) return;   // ver.20261110.15: 静音枠中は出さない（既読にならないので、終わったら出る）
+      if (!_noticeSlotDue()) return;   // ver.20261224.17: 9:00 と 16:30 以外は出さない（次の時刻にまとめて出る）
+      if (existing) { checkAndShowNotices(); return; }   // ver.20261224.17: 出ている画面に重ねず、まとめて出し直す
       _showNoticeModal([n], 0);
     }).subscribe();
   } catch(e) { console.error('[notice] realtime subscribe err:', e); }
