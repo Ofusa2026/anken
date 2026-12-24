@@ -7518,7 +7518,7 @@ try{
   window.addEventListener('unhandledrejection', function(ev){ __ofErr(ev && ev.reason, 'promise'); });
 }catch(_){}
 // ===== /エラー記録 =====
-var OFUSA_VERSION = 'ver.20261224.14';
+var OFUSA_VERSION = 'ver.20261224.15';
 // ver.20261221.19: AI（Anthropic）の鍵をブラウザに置かない（セキュリティ診断 中-30）。
 //   ブラウザから api.anthropic.com/v1/messages を呼ぶ所は、ここで中継（Edge Function anken-ai-proxy）に送り替える。
 //   鍵はサーバーにだけあり、ログインした職員のトークンで呼ぶ。本文・返事の形は今までと同じなので、各機能はそのまま動く。
@@ -11148,6 +11148,7 @@ function _bnavSlotPick(){
   document.body.appendChild(ov);
 }
 var WHATS_NEW = [
+  { version:'ver.20261224.15', date:'2026-12-24', notify:true, part:false, items:['👤 要追完/指摘で、<b>案件に紐づいていない追完にも「担当（見込み）」</b>を出すようにしました。同じ申請人の案件、消された案件の記録（受付番号から）、メールに出てくる所属機関・登録支援機関（例：さくらプランニング→神出）から出します','👤 担当別のボタンの数と絞り込みにも、この見込みの担当を入れます'] },
   { version:'ver.20261224.14', date:'2026-12-24', notify:true, part:false, items:['✅ 書類が全部そろった案件は、カードを<b>うすい緑＋左の緑の線</b>にして、名前の横に<b>「✅ 書類が全部そろいました」</b>と大きく出すようにしました'] },
   { version:'ver.20261224.13', date:'2026-12-24', notify:true, part:false, items:['🇯🇵 日本側でやることの「カンボジアの方が全部「問題なし」にした案件」の見出しをなくしました。問題あり・未提出あり・そろったの案件が、1つの並びで続けて出ます（名前の横のバッジで見分けます）','🔢 画面の見出しの数は案件の数だけにしました'] },
   { version:'ver.20261224.12', date:'2026-12-24', notify:true, part:false, items:['🇰🇭 カンボジアの方が全部「問題なし」にした案件は、<b>「📭 未提出あり」「✅ そろった」を分けずに1つ</b>にまとめました（名前の横のバッジで見分けられます）','👤 <b>担当で絞っても</b>、この案件が出るようにしました（担当のボタンの数にも入ります）','🔢 日本側でやることの数が増えすぎていたのを直しました。下の「✅ そろった」には、<b>カンボジアの方が確認した案件だけ</b>を出します（書類がそろっただけの案件は入れない）','🔢 見出しに「（6案件・8件　＋ 下に お礼・未提出の催促 ○案件）」と内訳を出します'] },
@@ -192805,8 +192806,7 @@ function renderTsuikanMails(){
   var filterStaff = (document.getElementById('tsuikanFilterStaff')||{}).value||'';
   if(filterStaff){
     pending=pending.filter(function(m){
-      var lc=m.linkedCase?_caseIndex()[m.linkedCase]:null;
-      return lc && lc.staff === filterStaff;
+      return _tsStaffOf(m) === filterStaff;   // ver.20261224: 紐づいていない追完は担当の見込みで
     });
   }
   // 支援機関フィルター
@@ -193004,7 +193004,7 @@ function renderTsuikanMails(){
       var lc=m.linkedCase?_caseIndex()[m.linkedCase]:null;
       if(filterOrg && !(lc && lc.org===filterOrg)) return;
       if(_kf && _tsuikanKubunLabel(m)!==_kf) return;
-      if(!m._done){ _tot++; if(lc && lc.staff) _cnt[lc.staff]=(_cnt[lc.staff]||0)+1; }
+      if(!m._done){ _tot++; var _st=_tsStaffOf(m); if(_st) _cnt[_st]=(_cnt[_st]||0)+1; }   // ver.20261224: 見込みの担当も数える
       else if(m.linkedCase && _tsMailUnfinished(m)){ _tot2++; if(lc && lc.staff) _cnt2[lc.staff]=(_cnt2[lc.staff]||0)+1; }
     });
     var _ss=document.getElementById('tsuikanFilterStaff');
@@ -193211,8 +193211,50 @@ function tsuikanUndoAdd(id){
     showToast('追加済みを解除しました');
   }
 }
+// ver.20261224: 案件に紐づいていない追完でも、だれの担当か見込みを出す
+//   ①受付番号＋氏名の候補の案件 ②同じ申請人の案件 ③メールに出てくる所属機関・登録支援機関の、いちばん多い担当（例：サクラプランニング→神出）
+function _tsNorm(x){ return String(x||'').toUpperCase().replace(/[\s　・,.]/g,''); }
+function _tsGuessStaff(m){
+  if(!m) return null;
+  if(m._gsK===(m.name||'')+'|'+(m._suggestCase||'')+'|'+((typeof cData!=='undefined'&&cData)?cData.length:0)) return m._gs;
+  var res=null, L=(typeof cData!=='undefined'&&cData)||[];
+  try{
+    var sg=m._suggestCase?L.find(function(c){ return c.id===m._suggestCase; }):null;
+    if(sg && sg.staff) res={staff:sg.staff, why:'候補の案件'};
+    var nm=_tsNorm(m.name);
+    if(!res && nm.length>=4){ var hit=L.filter(function(c){ return c.staff && (_tsNorm(c.applicant)===nm || _tsNorm(c.applicant).indexOf(nm)>=0 && nm.length>=8); });
+      if(hit.length){ hit.sort(function(a,b){ return String(b.updatedAt||b.created_at||'').localeCompare(String(a.updatedAt||a.created_at||'')); }); res={staff:hit[0].staff, why:'同じ申請人の案件'}; } }
+    if(!res){
+      var tx=String((m.sub||'')+' '+(m.body||'')), best=null;
+      var tally=function(key, val){ var cnt={}; L.forEach(function(c){ if(c.staff && String(c[key]||'')===val) cnt[c.staff]=(cnt[c.staff]||0)+1; }); var k=Object.keys(cnt).sort(function(a,b){ return cnt[b]-cnt[a]; })[0]; return k?{staff:k,n:cnt[k]}:null; };
+      var names={}; L.forEach(function(c){ if(c.company) names['company|'+c.company]=1; if(c.org) names['org|'+c.org]=1; });
+      Object.keys(names).forEach(function(k){ var i=k.indexOf('|'), key=k.slice(0,i), val=k.slice(i+1);
+        var short=val.replace(/株式会社|有限会社|合同会社|一般社団法人|協同組合|医療法人|社会福祉法人|（[^）]*）|\([^)]*\)/g,'').trim(); if(short.length<3) return;
+        if(tx.indexOf(short)<0) return; var t=tally(key, val); if(!t) return;
+        var sc=(key==='company'?2:1)*short.length; if(!best || sc>best.sc) best={staff:t.staff, why:(key==='company'?'所属機関':'登録支援機関')+'「'+short+'」の担当', sc:sc}; });
+      if(best) res={staff:best.staff, why:best.why};
+    }
+  }catch(e){}
+  if(!res){ var dz=(window._tsDelGuess||{})[m.caseNo||'']; if(dz) res=dz; else if(m.caseNo) _tsGuessDeleted(m.caseNo); }
+  m._gsK=(m.name||'')+'|'+(m._suggestCase||'')+'|'+L.length; if(res) m._gs=res; else { m._gs=null; m._gsK=''; } return res;
+}
+// ver.20261224: 案件が消されている追完は、受付番号→消す前の案件の記録（変更履歴）から担当を探す
+window._tsDelGuess=window._tsDelGuess||{}; window._tsDelAsked=window._tsDelAsked||{};
+function _tsGuessDeleted(no){
+  if(!no || window._tsDelAsked[no] || typeof _sb==='undefined' || !_sb) return; window._tsDelAsked[no]=1;
+  _sb.from('receipt_archive').select('case_id').eq('case_no', no).limit(1).then(function(r){
+    var cid=r && r.data && r.data[0] && r.data[0].case_id; if(!cid) return;
+    return _sb.from('audit_log').select('old_data,created_at').eq('table_name','cases').eq('record_id', cid).eq('operation','DELETE').order('created_at',{ascending:false}).limit(1).then(function(a){
+      var od=a && a.data && a.data[0] && a.data[0].old_data; if(!od || !od.staff) return;
+      window._tsDelGuess[no]={staff:od.staff, why:'消された案件（'+String(od.org||od.company||'')+'）'};
+      try{ renderTsuikanMails(); }catch(e){}
+    });
+  }).catch(function(){});
+}
+function _tsStaffOf(m){ var lc=m&&m.linkedCase?_caseIndex()[m.linkedCase]:null; if(lc && lc.staff) return lc.staff; var g=_tsGuessStaff(m); return g?g.staff:''; }
 function renderTsuikanLinkUI(m){
   var h='<div style="margin-top:8px;">';
+  try{ var _g=_tsGuessStaff(m); h+='<div style="margin-bottom:6px;font-size:12px;font-weight:700;color:'+(_g?'#7c3aed':'#9a3412')+';">👤 担当（見込み）：'+(_g?esc(_g.staff)+' <span style="font-size:10.5px;font-weight:600;color:#94a3b8;">（'+esc(_g.why)+'から）</span>':'わかりません（案件に紐づけると出ます）')+'</div>'; }catch(e){}
   // ver.20261214: 自動取込の追完は、受付番号＋氏名で1件に決まった案件を「候補」として出す（押すと紐づけ）
   try{
     var _sg=m && m._suggestCase ? (cData||[]).find(function(c){ return c.id===m._suggestCase; }) : null;
