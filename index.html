@@ -7518,7 +7518,7 @@ try{
   window.addEventListener('unhandledrejection', function(ev){ __ofErr(ev && ev.reason, 'promise'); });
 }catch(_){}
 // ===== /エラー記録 =====
-var OFUSA_VERSION = 'ver.20261224.23';
+var OFUSA_VERSION = 'ver.20261224.24';
 // ver.20261221.19: AI（Anthropic）の鍵をブラウザに置かない（セキュリティ診断 中-30）。
 //   ブラウザから api.anthropic.com/v1/messages を呼ぶ所は、ここで中継（Edge Function anken-ai-proxy）に送り替える。
 //   鍵はサーバーにだけあり、ログインした職員のトークンで呼ぶ。本文・返事の形は今までと同じなので、各機能はそのまま動く。
@@ -11148,6 +11148,7 @@ function _bnavSlotPick(){
   document.body.appendChild(ov);
 }
 var WHATS_NEW = [
+  { version:'ver.20261224.24', date:'2026-12-24', notify:true, part:false, items:['⏳ <b>申請人がアップロードして「確認中」の書類は、催促しないようにしました</b>（自動催促・催促の画面の両方）。アップロードページで「⏳ 確認中」と出ている書類と同じです。差戻しした書類は、出し直すまで今までどおり催促します'] },
   { version:'ver.20261224.23', date:'2026-12-24', notify:true, part:true, items:['👤 <b>タスク一覧で、担当をその場で変えられるようになりました</b>。行のいちばん右の<b>まるい顔写真（アバター）を押す</b>と、担当を選ぶ一覧が出ます。選ぶとすぐ変わります。<br>担当が決まっていない行には<b>＋</b>が出ます。押して決めてください。<br>今日休みの人には「（今日は休み）」と出ます。いちばん下の［未割当にする］で担当を外せます。<br>これまでは行を開いて、下の［対応者］から選ぶ必要がありました。'] },
   { version:'ver.20261224.22', date:'2026-12-24', notify:true, part:true, items:['✍ <b>1-6の確認（カンボジアの方の画面）のコメントのボタンを、2段にしました</b>。<br>・<b>① どこ？</b>（シフト／休暇／賃金／労働時間／休日／昇給・賞与／健康診断 など17個）を押して選びます。<br>・<b>② どうちがう？</b>（訳がちがう／訳がない／空欄がある／字がつぶれて読めない など8個）を押すと、<b>「シフト：訳がちがう」</b>の形でメモ欄に入ります。<br>・②だけ押せば、今までどおり言葉だけ入ります。スキャンの確認のボタンは今までと同じです'] },
   { version:'ver.20261224.21', date:'2026-12-24', notify:false, part:false, items:['🔧 右上の「👤申請人」の数が、催促の画面の数より多く出ることがあったのを直しました（9時の自動催促で送った人も、ページを開いたままだと「今日送る」に数えていました）。ページを読み直したとき・案シスの画面に戻ってきたとき・催促の画面を開いたときに数え直します（開いたままでも10分ごと）'] },
@@ -128506,6 +128507,31 @@ function _alertSkipCase(c){
   if(!o && id && typeof cData!=='undefined'){ var L=cData||[]; for(var i=0;i<L.length;i++){ if(L[i] && L[i].id===id){ o=L[i]; break; } } }
   return !!(o && o.companyId && ALERT_SKIP_CO[o.companyId]);
 }
+// ver.20261224.22: アップロードされて確認待ち（アップロードページで「⏳ 確認中」）の書類は、催促に出さない（自動催促と同じ）。
+//   アップロードページと同じ決め方：90日以内にその書類のアップロードがあり、そのあとに差戻し（sashimodoshi::）されていない。
+//   データは DB の upload_reviewing_labels（まだ受領・不要になっていない書類の、いちばん新しいアップロード日時）
+window._pdaRev=null; window._pdaRevAt=0;
+function _pdaRevLoad(){
+  if(window._pdaRevLoading || !(typeof _sb!=='undefined' && _sb) || typeof DB_READY==='undefined' || !DB_READY) return;
+  if(window._pdaRev && Date.now()-window._pdaRevAt<300000) return;
+  window._pdaRevLoading=1;
+  var all=[], PAGE=1000;
+  var page=function(from){ return Promise.resolve(_sb.rpc('upload_reviewing_labels', { p_days: 90 }).order('case_id').order('doc_label').range(from, from+PAGE-1)).then(function(r){
+    if(!r || r.error) throw (r&&r.error)||'err'; var d=r.data||[]; all=all.concat(d); return (d.length===PAGE && from<20000)?page(from+PAGE):all; }); };
+  page(0).then(function(rows){
+    window._pdaRevLoading=0;
+    var m={}; (rows||[]).forEach(function(x){ if(!x || !x.case_id || !x.doc_label) return; var t=Date.parse(x.last_at)||0; var o=m[x.case_id]||(m[x.case_id]={}); var k=String(x.doc_label).trim(); if(!o[k] || t>o[k]) o[k]=t; });
+    window._pdaRev=m; window._pdaRevAt=Date.now();
+    try{ updatePersonDocAlertBadge(); }catch(e){}
+    try{ if(_rmIsNew('personDocAlertModal')) _rmRenderPersonBody(false); }catch(e){}
+  }, function(){ window._pdaRevLoading=0; });
+}
+function _pdaDocReviewing(cid, docName, dc){
+  var t=((window._pdaRev||{})[cid]||{})[String(docName).trim()]; if(!t) return false;
+  var raw=(dc||{})['sashimodoshi::'+docName]; if(!raw) return true;
+  var at=0; try{ at=Date.parse(JSON.parse(raw).at)||0; }catch(e){ at=0; }
+  return !!(at && t>at);   // 差戻しのあとに出し直している → 確認中
+}
 function _getPersonDocAlerts(minDays) {   // ver.20261014.01: minDays（省略時7日）
   var _minD = (minDays==null) ? 7 : minDays;
   var alerts = [];
@@ -128541,6 +128567,7 @@ function _getPersonDocAlerts(minDays) {   // ver.20261014.01: minDays（省略�
       if (dc['staff::'+docName]) return;
       if (dc['date::'+docName]) return;   // ver.20261015.23: 取得日が入っている書類は届いた扱い（自動催促 applicant-auto-remind と同じ。予定日は回収目途日 eta:: へ）
       if (dc['kzml::'+docName]) return;   // ver.20261019.21: 事務所が役所に郵送請求中の課税・納税証明は、申請人に催促しない（自動催促と同じ）
+      if (_pdaDocReviewing(cas.id, docName, dc)) return;   // ver.20261224.22: アップロードされて確認待ちの書類は催促しない
       if (_dcDoneWithCombo(dc, docName)) return;   // ver.20261125.14: 前の欄「合格証（技能・日本語）／専門級」で確認済みの合格証は催促しない（自動催促と同じ）
       var reqDate = dc['req::'+docName];
       if (!reqDate) return;
@@ -128805,6 +128832,7 @@ function _getHearingFormAlerts(all){   // ver.20261014.01: all=true で日数に
 }
 
 function updatePersonDocAlertBadge() {
+  try{ _pdaRevLoad(); }catch(e){window.__ofErr&&__ofErr(e)}   // ver.20261224.22
   try{ if(typeof updateT2jAlertBadge==='function') updateT2jAlertBadge(); }catch(e){window.__ofErr&&__ofErr(e)}   // ver.20261029.18: 6-3号 未回答
   var alerts = _getPersonDocAlerts();
   var btn = document.getElementById('personDocAlertBtn');
