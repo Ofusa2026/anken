@@ -7518,7 +7518,7 @@ try{
   window.addEventListener('unhandledrejection', function(ev){ __ofErr(ev && ev.reason, 'promise'); });
 }catch(_){}
 // ===== /エラー記録 =====
-var OFUSA_VERSION = 'ver.20261225.05';
+var OFUSA_VERSION = 'ver.20261225.06';
 // ver.20261221.19: AI（Anthropic）の鍵をブラウザに置かない（セキュリティ診断 中-30）。
 //   ブラウザから api.anthropic.com/v1/messages を呼ぶ所は、ここで中継（Edge Function anken-ai-proxy）に送り替える。
 //   鍵はサーバーにだけあり、ログインした職員のトークンで呼ぶ。本文・返事の形は今までと同じなので、各機能はそのまま動く。
@@ -11152,6 +11152,7 @@ function _bnavSlotPick(){
   document.body.appendChild(ov);
 }
 var WHATS_NEW = [
+  { version:'ver.20261225.06', date:'2026-12-25', notify:true, part:true, items:['🎫 <b>レターパック番号の［選ぶ］［自動］が、在庫が無いときに何も起きないように見えていたのを直しました</b>。欄の下に<b>「レターパックマスタが空です」「ライトの未使用がありません」</b>と出るようにし、［選ぶ］の中から<b>［🎫 レターパックマスタを開く］</b>で登録画面へ行けるようにしました。未使用がある場合は<b>残り枚数</b>も出ます（郵送交付・発送台帳・推薦票（大使館）の共通です）。※ 番号を選べるようにするには、先に郵送交付の「🎫 レターパックマスタ」で届いた束を登録してください'] },
   { version:'ver.20261225.05', date:'2026-12-25', notify:true, part:true, items:['🧮 <b>雇用条件セットの「税・社保の自動計算」で、手入力の欄に<b>いまの金額</b>と<b>計算した金額</b>の両方を出すようにしました</b>。これまでは計算した金額しか出ていなかったため、<b>1-6号のPDFと見比べた人が「数字が違う」と混乱していました</b>。Saysayは手入力があればその金額で書類を作るので、<b>PDFに出るのは左のオレンジの金額</b>です。あわせてボタンの名前を、案シスもSaysayも［<b>自動計算に戻す</b>］にそろえました（Saysayは［計算に戻す］でした）。<b>金額そのものは何も変えていません</b>。'] },
   { version:'ver.20261225.04', date:'2026-12-25', notify:true, part:false, items:['🏗 確認結果のご案内の「国」マークの欄に<b>［「国」を外す］</b>を付けました。押すとその書類が【未提出書類】に入り、案内文で催促できます（申請人書類の「国」も外れます）'] },
   { version:'ver.20261225.03', date:'2026-12-25', notify:true, part:false, items:['🏗 <b>確認結果のご案内で、「国」マーク（国交省の許可後に案内）の書類も見えるようにしました</b>。今までは「不足はありません」「そろいました」と出ていました。まだ届いていないことが分かるように別の欄に出し、案内文も「国交省の許可が出たあとにあらためてご案内します」に変わります'] },
@@ -191014,6 +191015,7 @@ async function _lcpPreloadCounts(recs){
 //   ・使ったかどうかは、郵送交付・発送台帳・推薦票の保存のときに lpsSyncUse() が自動で付ける（手で用途を選ぶこともできる）
 // ============================================================
 var lpStock = [];
+var _lpsLoaded = false;   // ver.20261225.06: 一度でもマスタを読めたか（読む前に「空です」と出さないため）
 
 // 用途。名前・色・並びはここの1箇所だけ（一覧・絞り込み・用途のプルダウンが追従する）
 //   ⚠️ DBの letterpack_stock_role_chk（role の許す値）とそろえること
@@ -191086,6 +191088,7 @@ async function lpsLoad(){
   var r = await _sb.from('letterpack_stock').select('*').order('lp_no');
   if(r.error){ showToast('⚠️ 在庫の取得に失敗: '+r.error.message); return; }
   lpStock = r.data || [];
+  _lpsLoaded = true;   // ver.20261225.06
   renderLpStock();
 }
 
@@ -191554,7 +191557,12 @@ function lpsfState(kind){
   var cls='', h='', dot='';
   var _fk=_lpsfKind(kind); try{ var _kd=document.getElementById('lpsfKd_'+P.inp); if(_kd) _kd.innerHTML=lpsKindBadge(_fk); }catch(e){window.__ofErr&&__ofErr(e)}   // ver.20261120.17
   var DOT={ ok:'#7aa889', free:'#8e8ab8', warn:'#c9a75b', ng:'#c27a7a', none:'#cbd5e1' };
-  if(!raw){ h='空欄です。［自動］でマスタの未使用（若い番号）が入ります'; dot=DOT.none; }
+  if(!raw){   // ver.20261225.06: マスタが空／その種類の未使用が0枚のときは、そのことを出す（前は在庫が無くても「［自動］で入ります」と出ていた）
+    var _fr=_lpsFree(_fk,{});
+    if(_lpsLoaded && !lpStock.length){ h='<b>レターパックマスタが空です</b>　郵送交付の「🎫 レターパックマスタ」に束を登録すると［選ぶ］［自動］が使えます'; cls='is-warn'; dot=DOT.warn; }
+    else if(_lpsLoaded && !_fr.length){ h='<b>'+LPS_KIND[_fk].lb+'の未使用がありません</b>　［選ぶ］の中で種類を切り替えるか、マスタに登録してください'; cls='is-warn'; dot=DOT.warn; }
+    else { h='空欄です。［自動］でマスタの未使用（若い番号）が入ります'+(_fr.length?('（'+LPS_KIND[_fk].lb+' 残り'+_fr.length+'枚）'):''); dot=DOT.none; }
+  }
   else if(!/^\d+$/.test(raw.replace(/[０-９]/g,'0').replace(/[\s\-‐－ー]/g,''))){ h='番号ではない文字が入っています'; cls='is-warn'; dot=DOT.warn; }
   else if(d.length<12){ h='<b>あと'+(12-d.length)+'桁</b>（12桁）'; cls='is-warn'; dot=DOT.warn; }
   else if(d.length>12){ h='<b>桁が多すぎます</b>（12桁）'; cls='is-ng'; dot=DOT.ng; }
@@ -191635,7 +191643,13 @@ async function lpsPickFor(kind, forceKind){
     + LPS_KIND_ORDER.map(function(k){ var on=(k===_fk); return '<button onclick="lpsPickSetKind(\''+kind+'\',\''+k+'\')" style="font-size:11.5px;padding:4px 12px;border-radius:7px;cursor:pointer;font-weight:800;'+(on?'background:#1e3a5f;color:#fff;border:1px solid #1e3a5f;':'background:#fff;color:#475569;border:1px solid #cbd5e1;')+'">'+LPS_KIND[k].lb+'</button>'; }).join('')
     + '<span style="font-weight:500;color:#94a3b8;">この欄で使う種類です</span></div>';
   if(!free.length){
-    h+='<div style="text-align:center;padding:28px;color:#94a3b8;font-size:12.5px;line-height:1.9;">'+LPS_KIND[_fk].lb+'の未使用の番号がありません。<br>郵送交付の「🎫 レターパックマスタ」タブから登録してください。<br><br>この画面を閉じて、直接入力することもできます。</div>';
+    // ver.20261225.06: マスタが空のときと「その種類だけ無い」ときを分け、その場からマスタを開けるようにする
+    var _emp=!lpStock.length;
+    h+='<div style="text-align:center;padding:24px 18px;color:#94a3b8;font-size:12.5px;line-height:1.9;">'
+      +(_emp?'<b style="color:#b45309;">レターパックマスタが空です</b>（登録された番号が1枚もありません）<br>郵送交付の「🎫 レターパックマスタ」で、届いた束（1枚目の番号＋枚数）を登録してください。'
+            :'<b style="color:#b45309;">'+LPS_KIND[_fk].lb+'の未使用の番号がありません</b><br>上の「種類」でもう一方に切り替えるか、郵送交付の「🎫 レターパックマスタ」から登録してください。')
+      +'<br><br><button type="button" onclick="lpsOpenStockTab()" style="font-size:12px;font-weight:800;padding:8px 18px;border-radius:8px;border:1px solid #1e3a5f;background:#1e3a5f;color:#fff;cursor:pointer;">🎫 レターパックマスタを開く</button>'
+      +'<div style="margin-top:12px;font-size:11.5px;">この画面を閉じて、番号を直接入力することもできます。</div></div>';
   } else {
     h+='<div style="font-size:11px;font-weight:800;color:#64748b;margin-bottom:6px;">未使用の在庫（'+free.length+'件）</div>';
     free.slice(0,80).forEach(function(x){
@@ -191651,6 +191665,18 @@ async function lpsPickFor(kind, forceKind){
   h+='</div>';
   m.innerHTML=h;
   document.body.appendChild(m);
+}
+
+// ver.20261225.06: 番号の欄から「🎫 レターパックマスタ」を開く（推薦票の画面は閉じてよいか1回たずねる）
+function lpsOpenStockTab(){
+  try{ var m=document.getElementById('lpsPickFieldModal'); if(m) m.remove(); }catch(e){window.__ofErr&&__ofErr(e)}
+  var ov=document.getElementById('_suisenSendOv');
+  if(ov){
+    if(!confirm('この画面を閉じて「🎫 レターパックマスタ」を開きます。\n入力中の内容は記録されません。よろしいですか？')) return;
+    try{ if(typeof suisenSendClose==='function') suisenSendClose(); }catch(e){window.__ofErr&&__ofErr(e)}
+  }
+  try{ if(typeof openLetterpack==='function') openLetterpack(); }catch(e){window.__ofErr&&__ofErr(e)}
+  try{ if(typeof lpSwitchMainTab==='function') lpSwitchMainTab('stock'); }catch(e){window.__ofErr&&__ofErr(e)}
 }
 
 // ver.20261118.10: 欄に入れるだけ（前はここで使用済みにしていたので、保存しないで閉じても使用済みのまま残っていた）
@@ -191690,6 +191716,7 @@ async function lpsAutoFill(kinds, opt){
   if(!opt.quiet){
     if(got.length) showToast('🎫 レターパックマスタの未使用から '+got.length+'枚入れました（'+got.map(lpsFmt).join('・')+'）。保存の前に、手元のレターパックと照らし合わせます');
     else if(lpStock.length) showToast('🎫 レターパックマスタに'+(short.length?('「'+short.filter(function(v,i,a){ return a.indexOf(v)===i; }).join('・')+'」の'):'')+'未使用の番号がありません');
+    else showToast('🎫 レターパックマスタが空です。郵送交付の「🎫 レターパックマスタ」から束を登録してください');   // ver.20261225.06: 前はここで何も出ず、［自動］が無反応に見えていた
   }
   return got;
 }
