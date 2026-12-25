@@ -7518,7 +7518,7 @@ try{
   window.addEventListener('unhandledrejection', function(ev){ __ofErr(ev && ev.reason, 'promise'); });
 }catch(_){}
 // ===== /エラー記録 =====
-var OFUSA_VERSION = 'ver.20261225.22';
+var OFUSA_VERSION = 'ver.20261225.24';
 // ver.20261221.19: AI（Anthropic）の鍵をブラウザに置かない（セキュリティ診断 中-30）。
 //   ブラウザから api.anthropic.com/v1/messages を呼ぶ所は、ここで中継（Edge Function anken-ai-proxy）に送り替える。
 //   鍵はサーバーにだけあり、ログインした職員のトークンで呼ぶ。本文・返事の形は今までと同じなので、各機能はそのまま動く。
@@ -11152,6 +11152,8 @@ function _bnavSlotPick(){
   document.body.appendChild(ov);
 }
 var WHATS_NEW = [
+  { version:'ver.20261225.24', date:'2026-12-25', notify:false, part:false, items:['⚠ 催促｜所属機関の「1-6確認待ち」「押印返送待ち」で、<b>同じ名前の人の別の案件がもう先のステータス</b>（1-6なら押印送付以降、押印ならスキャン作成以降）になっていたら、<b>赤い ⚠</b> で知らせるようにしました（ステータスの直し忘れ・二重登録の見つけ用）','🗂 同じ画面で、名前の横の［🗂 申請しない］を押すと、理由（辞退など）を選んで<b>「終了した案件」</b>に入れられます（元に戻せます）'] },
+  { version:'ver.20261225.23', date:'2026-12-25', notify:true, part:false, items:['⏸ <b>催促｜所属機関で、会社ごとに［⏸ 催促を止める］</b>ができるようにしました。理由（例：申請続行保留中）を入れると、その会社は<b>1週間</b>一覧から消え、期限が来るとまた出ます。止めている会社は一覧の下の「⏸ 催促を止めている会社」で見られて、［↩ 元に戻す］もできます'] },
   { version:'ver.20261225.21', date:'2026-12-25', notify:true, part:true, items:['📄 <b>送付状の「同封する書類」に<u>指定書</u>を足しました</b>（［🏷 送付シール・送付状印刷］→「📄 送付状」）。特定活動の方に在留カード・パスポートをお返しするときなど、パスポートの下のチェックで選べます（数えかたは「通」）。印刷には「指定書」と出ます。'] },
   { version:'ver.20261225.20', date:'2026-12-25', notify:true, part:true, items:['📮 <b>郵送交付の紐付けで「個別」のレターパックが見分けられる</b>ようにしました。特例などで急ぎ1人だけ送るレターパック（宛先に「個別」が入っているもの）には、候補のところに <b>🔸 個別</b> の印と、<b>いま入っている人の名前・メモ</b>が出ます。','⭐ 個別のレターパックには<b>「おすすめ」を付けず、候補の最後に並べる</b>ようにしました。一覧の［📮 ○/○発送に入れる］と、まとめて登録のプルダウンの最初も、個別以外が選ばれます（個別に入れたいときは、選べば今までどおり入れられます）。','⚠️ 個別のレターパックに紐付けるときは、確認に<b>「このレターパックは『個別』です」といま入っている人・メモ</b>が出ます。'] },
   { version:'ver.20261225.19', date:'2026-12-25', notify:true, part:true, items:['🔀 <b>「その他」の枠に入っていた書類を［🔀 別の書類］で付け替えたとき、「その他をもう一度送ってください」と出ないようにしました</b>（カンボジアの方のUP書類確認）。<br>・申請人のアップロード画面の<b>「その他」は自由枠</b>で、たのんだ書類ではありません。これまでは付け替えると、日本へ送る文に<b>「■ その他（届いていません）／その他をもう一度お願いします」</b>という意味の通らない行が入っていました。<br>・これからは<b>「その他」からの付け替えでは何も不足に立てません</b>。ほかの点に問題がなければ、そのまま<b>［✅ この書類OK］で終われます</b>。<br>・「源泉徴収票の枠に在留カード」のように<b>たのんだ書類の枠がちがっていたときは今までどおり</b>、「■ 源泉徴収票（届いていません）／❌ 代わりに在留カードが出されていました。もう一度お願いします」が入ります。<br>・［📂 申請には不要］を「その他」に対して押したときも同じです'] },
@@ -132367,12 +132369,47 @@ function _rmCoLastLog(coId, tab){
   for(var i=log.length-1;i>=0;i--){ if(log[i] && log[i].tab===tab) return log[i]; }
   return null;
 }
+// ver.20261225.12: 所属機関の催促を「理由つきで1週間止める」（申請続行保留中など）。coDocCheck の rmhold::タブ ＝ 期限(YYYY-MM-DD)|理由|押した人|押した日
+var RM_CO_HOLD_DAYS=7;
+function _rmCoHoldOf(coId, view){
+  try{ var v=((typeof coDocCheck!=='undefined' && coDocCheck[coId])||{})['rmhold::'+view]; if(!v) return null; var p=String(v).split('|');
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(p[0]||'') || p[0]<_rmToday()) return null;
+    return { until:p[0], reason:p[1]||'', by:p[2]||'', at:p[3]||'' }; }catch(e){ return null; }
+}
+function _rmCoHoldSet(view, coId){
+  if(typeof coDocCheck==='undefined'){ showToast('保存できませんでした'); return; }
+  var co=_rmCoOf(coId)||{}, r=prompt('「'+(co.name||'')+'」の催促を'+RM_CO_HOLD_DAYS+'日間止めます。\n理由を入れてください（例：申請続行保留中）', '申請続行保留中');
+  if(r===null) return; r=String(r).replace(/\|/g,'／').trim(); if(!r){ showToast('理由を入れてください'); return; }
+  var who=(typeof currentUser!=='undefined' && currentUser)?String(currentUser):((typeof CURRENT_USER!=='undefined' && CURRENT_USER)?String(CURRENT_USER):'');
+  var t=_rmToday(), u=new Date(Date.parse(t+'T00:00:00Z')+RM_CO_HOLD_DAYS*86400000).toISOString().slice(0,10);
+  if(!coDocCheck[coId]) coDocCheck[coId]={};
+  coDocCheck[coId]['rmhold::'+view]=u+'|'+r+'|'+who+'|'+t;
+  try{ persistCoDocCheck(); }catch(e){ console.warn('[rm] co hold', e); }
+  showToast('⏸ '+(co.name||'')+' の催促を止めました（'+_rmMd(u)+'にまた出ます）');
+  _rmRerender();
+}
+function _rmCoHoldOff(view, coId){
+  if(!confirm('止めていた催促を元に戻します。よろしいですか？')) return;
+  if(typeof _coDcDel==='function') _coDcDel(coId, 'rmhold::'+view); else if(coDocCheck[coId]) delete coDocCheck[coId]['rmhold::'+view];
+  try{ persistCoDocCheck(); }catch(e){ console.warn('[rm] co hold off', e); }
+  showToast('↩ 催促を元に戻しました'); _rmRerender();
+}
+function _rmCoHeldHtml(view, staffSel){
+  var L=((window._rmCoHeld||{})[view]||[]).filter(function(g){ return _rmStaffHit(staffSel, g.staff||[]); }); if(!L.length) return '';
+  return '<details style="margin:10px 12px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc;"><summary style="cursor:pointer;padding:8px 12px;font-size:12px;font-weight:800;color:#475569;">⏸ 催促を止めている会社 '+L.length+'社（期限が来るとまた一覧に出ます）</summary>'
+    +L.map(function(g){ var id=esc(g.co.id), h=g.hold;
+      return '<div style="display:flex;align-items:center;gap:8px;padding:6px 12px;border-top:1px solid #e2e8f0;font-size:11.5px;"><b style="color:#0f2040;min-width:180px;">'+esc(g.co.name||'')+'</b>'
+        +'<span style="color:#475569;">理由：'+esc(h.reason)+'</span><span style="color:#94a3b8;">'+_rmMd(h.until)+'まで'+(h.by?('・'+esc(String(h.by).split(/[\s　]/)[0])+'さん'):'')+'</span>'
+        +'<button onclick="_rmCoHoldOff(\''+view+'\',\''+id+'\')" style="margin-left:auto;font-size:10.5px;padding:2px 9px;border:1px solid #cbd5e1;background:#fff;color:#334155;border-radius:6px;cursor:pointer;font-weight:700;">↩ 元に戻す</button></div>'; }).join('')+'</details>';
+}
 function _rmCoRows(view, cb){
   // ver.20261015.07: 所属機関の公式アカウント紐づけ（line_group_cases_company）を、画面を開くたびに読み直してから並べる
   if(!window._rmCoLineReady && typeof _coLineLoadAll==='function'){ window._rmCoLineReady=1; _coLineLoadAll().then(function(){ _rmCoRows(view, cb); }, function(){ _rmCoRows(view, cb); }); return; }
   var t=_rmToday(), dc=function(id){ return (typeof coDocCheck!=='undefined'?coDocCheck[id]:null)||{}; };
   var fin=function(rows){
     rows=rows.filter(function(g){ return !_alertSkipCo(g.co); });   // ver.20261222.19: サンプル・テストは出さない
+    // ver.20261225.12: 「⏸ 催促を止める」（理由つき・1週間）にした会社は、期限まで一覧に出さない（下の「⏸ 止めている会社」に出す）
+    try{ var _hd=[]; rows=rows.filter(function(g){ var h=_rmCoHoldOf(g.co.id, view); if(h){ g.hold=h; _hd.push(g); return false; } return true; }); (window._rmCoHeld||(window._rmCoHeld={}))[view]=_hd; }catch(e){window.__ofErr&&__ofErr(e)}
     rows.forEach(function(g){
       g.staff=_coRmOffCut(g.co.id, g.staff||[]); g.staffOff=_coRmOffList(g.co.id);   // ver.20261223.03: この会社の催促を出さない人
       g.mail=_coDocMailAddr(g.co); g.autoOn=_coDocAutoOk(g.co.id); g.replied=_coRepliedOk(g.co.id);
@@ -132402,7 +132439,8 @@ function _rmCoRows(view, cb){
     if(!window._coFormAnswered && typeof _loadCoFormAnswered==='function') _loadCoFormAnswered(go); else go();
   } else if(view==='s16' || view==='inshi'){
     _coWaitBulkTargets(view, function(all){ fin(all.map(function(g){ var st={}; (g.cases||[]).forEach(function(c){ if(c.staff) st[c.staff]=1; });
-      return { co:g.co, cases:g.cases, items:(g.cases||[]).map(function(c){ return (typeof getDisplayName==='function')?getDisplayName(c):(c.applicant||''); }), itemUnit:'名', days:g.max||0, unit:'日', staff:Object.keys(st), lastD:(dc(g.co.id)['waitmail::'+view]||'') }; })); }, 0);
+      var _ahead=[]; (g.cases||[]).forEach(function(c){ var o=_rmWaitAheadOf(c, view); if(o) _ahead.push({ c:c, o:o }); });   // ver.20261225.24
+      return { ahead:_ahead, co:g.co, cases:g.cases, items:(g.cases||[]).map(function(c){ return (typeof getDisplayName==='function')?getDisplayName(c):(c.applicant||''); }), itemUnit:'名', days:g.max||0, unit:'日', staff:Object.keys(st), lastD:(dc(g.co.id)['waitmail::'+view]||'') }; })); }, 0);
   } else if(view==='tsuikan'){
     // ver.20261016.22: 追完（申請後）：所属機関向けに追完のURLを出して、まだ届いていない書類がある会社
     if(!window._tsuikanUploadLoaded){ _tsuikanUploadLogFetch(function(){ _rmCoRows(view, cb); }); return; }
@@ -132522,6 +132560,7 @@ function _rmRenderCoBody(){
       });
       hh+='</tbody></table>';
     }
+    try{ hh+=_rmCoHeldHtml(view, st.staff); }catch(e){window.__ofErr&&__ofErr(e)}   // ver.20261225.12
     if(view==='form') hh+=_coFormInnerHtml(function(g){ return _rmStaffHit(st.staff, Object.keys(g.staffCnt)); });   // ver.20261218.10: 社内でやること（催促・件数には入らない）
     body.innerHTML=hh;
     _rmCFoot();
@@ -132547,10 +132586,12 @@ function _rmCRowHtml(view, r, sel, mode){
         hh+='<tr style="background:'+(r.lv===2?'#fff7f7':'#fff')+';">';
         if(mode!=='modal') hh+='<td style="'+td+'"><input type="checkbox" '+(can?'':'disabled ')+(r.to==='official'&&!r.sentToday?'title="公式アカウントの会社は、右の「💬 今すぐ」から1社ずつ送ります" ':'')+(sel[r.co.id]&&can?'checked ':'')+'onchange="_rmCSel(\''+id+'\',this.checked)" style="cursor:pointer;"></td>';
         hh+='<td style="'+td+'min-width:180px;"><div onclick="_rmOpenCase(\'co\',\''+id+'\')" title="会社の書類チェックを開きます" style="font-weight:800;color:#0f2040;cursor:pointer;">'+esc(r.co.name||'')+'</div><div style="font-size:10.5px;color:#64748b;">'+_rmCStaffCell(r)+(view==='tsuikan'?(r.replied?' <span style="color:#0369a1;font-weight:700;">💬 返信あり</span>':''):(r.replied?' <span onclick="_coToggleReplied(\''+id+'\')" title="押すと「返信なし」に戻します" style="color:#0369a1;font-weight:700;cursor:pointer;">💬 返信あり</span>':(r.lastD?' <span onclick="_coToggleReplied(\''+id+'\')" title="返信が来たら押してください（まとめての催促の対象から外れます）" style="color:#94a3b8;cursor:pointer;text-decoration:underline;">返信あり?</span>':'')))+'</div></td>';
-        var it=_rmItHtml('c|'+view+'|'+r.co.id, r.items, (r.itemUnit||'件'));   // ver.20261015.10: 押すと全部見える
+        var _endFmt=((view==='s16'||view==='inshi') && r.cases && mode!=='modal')?function(x){ var c=(r.cases||[]).filter(function(c){ return ((typeof getDisplayName==='function')?getDisplayName(c):(c.applicant||''))===x; })[0];
+          return esc(x)+(c?' <span onclick="event.stopPropagation();_rmCaseEnd(\''+esc(c.id)+'\')" title="もう申請しない人（辞退など）。理由を選んで「終了した案件」に入れます（元に戻せます）" style="cursor:pointer;font-size:9.5px;color:#64748b;border:1px solid #cbd5e1;border-radius:4px;padding:0 4px;white-space:nowrap;">🗂 申請しない</span>':''); }:null;   // ver.20261225.24
+        var it=_rmItHtml('c|'+view+'|'+r.co.id, r.items, (r.itemUnit||'件'), _endFmt);   // ver.20261015.10: 押すと全部見える
         var _idpw=(view==='kokko' && _kokkoIdPwMissing(r.co));   // ver.20261204.09: 就労管理システムのID・パスワードが無い会社（催促文に「★ ログインID＆パスワード」の行が入る会社）
         if(_idpw) it='<div style="margin-bottom:3px;"><span title="外国人就労管理システムのログインIDかパスワードが未入力です（催促文に「★ 外国人就労管理システムのログインID＆パスワード」の行が入ります）" style="display:inline-block;font-size:10.5px;font-weight:800;padding:1px 8px;border-radius:99px;background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5;white-space:nowrap;">⚠️IDPWなし</span></div>'+it;
-        hh+='<td style="'+td+'" title="'+esc((_idpw?['IDPWなし']:[]).concat(r.items).join('、'))+'">'+it+(r.note?('<div style="font-size:10.5px;font-weight:700;color:#15803d;">'+esc(r.note)+'</div>'):'')+'</td>';
+        hh+='<td style="'+td+'" title="'+esc((_idpw?['IDPWなし']:[]).concat(r.items).join('、'))+'">'+it+(r.note?('<div style="font-size:10.5px;font-weight:700;color:#15803d;">'+esc(r.note)+'</div>'):'')+((r.ahead&&r.ahead.length)?r.ahead.map(function(a){ return '<div onclick="event.stopPropagation();try{showCaseDetail(\''+esc(a.o.id)+'\',null,false,{keepAlert:1})}catch(e){}" title="同じ名前の別の案件が、もう先のステータスです。こちらの案件のステータスが古いままか、二重登録かもしれません（押すと別の案件を開きます）" style="margin-top:3px;font-size:10.5px;font-weight:800;color:#b91c1c;background:#fef2f2;border:1px solid #fecaca;border-radius:5px;padding:1px 6px;cursor:pointer;">⚠ '+esc(a.c.applicant||'')+'：別の案件は「'+esc(a.o.status||'')+'」（'+esc(a.o.company||'')+'）</div>'+(mode!=='modal'?'<span onclick="event.stopPropagation();_rmCaseEnd(\''+esc(a.c.id)+'\')" style="font-size:10px;color:#b91c1c;cursor:pointer;text-decoration:underline;">こちらの案件を終了にする（辞退・重複など）</span>':''); }).join(''):'')+'</td>';   // ver.20261225.24
         hh+='<td style="'+td+'white-space:nowrap;"><span style="font-size:10.5px;font-weight:800;padding:1px 8px;border-radius:99px;background:'+lvc[0]+';color:'+lvc[1]+';">'+lvc[2]+r.days+r.unit+'</span>'+_rmFirstHtml(r)+(r.due?'<div style="margin-top:3px;font-size:10px;font-weight:800;color:#dc2626;">🖐 今日送る</div>':((!r.sentToday && (RM_C_DUE[view]||0)>r.days)?('<div style="margin-top:3px;font-size:10px;font-weight:700;color:#64748b;white-space:nowrap;">あと'+((RM_C_DUE[view]||0)-r.days)+r.unit+'で催促</div>'):''))+'</td>';   // ver.20261221.05
         hh+='<td style="'+td+'white-space:nowrap;font-size:11px;">'+_rmLastCell({ sentToday:r.sentToday, man:r.man, manShow:r.manShow, last:(r.lastD?_rmMd(r.lastD):''), lastSub:'' })+'</td>';
         hh+='<td style="'+td+'font-size:11px;max-width:200px;">'+_rmCDestCell(r)+'</td>';   // ver.20261015.07
@@ -132560,7 +132601,7 @@ function _rmCRowHtml(view, r, sel, mode){
           else hh+='<td style="'+td+'white-space:nowrap;">'+(r.link?('<span title="公式アカウントに紐づいているので、3営業日ごとに平日12時に自動で送ります" style="font-size:10.5px;font-weight:800;padding:2px 9px;border-radius:99px;border:1px solid #86efac;background:#dcfce7;color:#15803d;">自動'+(_tn?('・次 '+esc(_rmNextLabel(_tn.date))):'')+'</span>'):'<span title="公式アカウントに紐づいていないため、自動では送りません" style="font-size:10.5px;color:#94a3b8;font-weight:700;">手動</span>')+'</td>';
         } else
         hh+='<td style="'+td+'white-space:nowrap;"><button onclick="coDocToggleAutoOk(\''+id+'\')" title="ONの会社は「自動催促ONの会社にまとめて送る」の対象になります（'+RM_C_STD[view]+'たった会社）" style="font-size:10.5px;font-weight:800;padding:2px 9px;border-radius:99px;cursor:pointer;border:1px solid '+(r.autoOn?'#86efac':'#e2e8f0')+';background:'+(r.autoOn?'#dcfce7':'#f8fafc')+';color:'+(r.autoOn?'#15803d':'#94a3b8')+';">'+(r.autoOn?'ON':'OFF')+'</button></td>';
-        hh+='<td style="'+td+'text-align:right;">'+_rmCSendCell(view, r, (mode==='modal'?'mrow':'list'))+'</td></tr>';
+        hh+='<td style="'+td+'text-align:right;">'+_rmCSendCell(view, r, (mode==='modal'?'mrow':'list'))+(mode!=='modal'&&view!=='tsuikan'?'<div style="margin-top:3px;"><button onclick="_rmCoHoldSet(\''+view+'\',\''+id+'\')" title="申請続行保留中など、理由があって今は催促しない会社。'+RM_CO_HOLD_DAYS+'日たつとまた一覧に出ます" style="font-size:10px;padding:1px 7px;border:1px solid #cbd5e1;background:#fff;color:#64748b;border-radius:5px;cursor:pointer;">⏸ 催促を止める</button></div>':'')+'</td></tr>';   // ver.20261225.12
   return hh;
 }
 function _rmCFoot(){
@@ -140748,6 +140789,7 @@ function coKokkoMailBulk(opts){
   opts=opts||{}; var _only=(opts.ids&&opts.ids.length)?opts.ids.map(String):null;   // ver.20261014.01
   var _td=new Date().toISOString().slice(0,10);
   var gs=_only?_coKokkoBulkGroups(0).filter(function(g){ return _only.indexOf(String(g.co.id))>=0; }).map(function(g){ return { co:g.co, items:g.items.filter(function(it){ return String(it.reqDate||'').slice(0,10)!==_td; }) }; }).filter(function(g){ return g.items.length; }):_coKokkoBulkGroups().filter(function(g){ return _coDocAutoOk(g.co.id) && !_coRepliedOk(g.co.id); });
+  gs=gs.filter(function(g){ return _only || typeof _rmCoHoldOf!=='function' || !_rmCoHoldOf(g.co.id,'kokko'); });   // ver.20261225.24: ⏸ 止めている会社は一括催促でも送らない
   var targets=[], noMail=[];
   gs.forEach(function(g){ if(_coDocMailAddr(g.co)) targets.push(g); else noMail.push(g.co.name||g.co.id); });
   if(!targets.length && _only){ alert('送る会社がありません（今日すでに依頼・催促した書類だけ、またはメールアドレス未登録）。'); return; }
@@ -142323,7 +142365,7 @@ function coDocMailBulk(opts){
   all.forEach(function(a){
     if(!_only && (a.bizDiff!=null?a.bizDiff:0) < 5) return;
     if(a.reqDate === today) return; // 今日すでに依頼済みは除外（当日重複ガード）
-    if(!_only && (!_coDocAutoOk(a.co.id) || _coRepliedOk(a.co.id))) return; // ver.20260903.22: 返信ありは対象外
+    if(!_only && (!_coDocAutoOk(a.co.id) || _coRepliedOk(a.co.id) || (typeof _rmCoHoldOf==='function' && _rmCoHoldOf(a.co.id, 'company')))) return;   /* ver.20261225.24: ⏸ 止めている会社は一括催促でも送らない */ // ver.20260903.22: 返信ありは対象外
     (byCo[a.co.id]=byCo[a.co.id]||{co:a.co, items:[]}).items.push(a);
   });
   var targets=[], noMail=[];
@@ -142452,6 +142494,33 @@ function _coWaitFetchElapsedP(list){
   });
 }
 // 2日以上経過した待ち案件を会社ごとにまとめる → cb(targets[{co,cases,max}], noCo(件数), noDate(件数))
+// ver.20261225.24: 1-6確認待ち・押印返送待ちの人が、別の案件ではもう先のステータス（押印待ち以降など）に進んでいないか。
+//   同じ名前で、この案件より新しい（またはこの案件の作成日の60日前より後に作られた）別の案件だけを見る（前の申請＝昔の案件は見ない）
+// ver.20261225.24: 催促の一覧から、もう申請しない人を「終了」（理由：辞退 など）にする。いつもの［削除］＝終了と同じしくみ
+function _rmCaseEnd(cid){
+  var c=(cData||[]).find(function(x){ return x.id===cid; }); if(!c){ showToast('案件が見つかりません'); return; }
+  var nm=(typeof getDisplayName==='function'?getDisplayName(c):'')||c.applicant||c.name||cid;
+  _ceAskEnd('「'+nm+'」を終了にします（もう申請しない）', function(kind, note){
+    _ceEndIds([cid], kind, note, function(ok, errs){
+      if(!ok.length){ showToast('❌ 終了にできませんでした: '+(errs[0]||''),'error'); return; }
+      showToast('🗂 「'+nm+'」を終了にしました（'+kind+'）。左の「終了した案件」から元に戻せます');
+      try{ _rmRerender(); }catch(e){window.__ofErr&&__ofErr(e)}
+    });
+  });
+}
+function _rmWaitAheadOf(c, mode){
+  try{
+    var L=(typeof STATUS_LIST!=='undefined')?STATUS_LIST:[]; var th=L.indexOf(mode==='s16'?'★企業押印送付':'スキャン書類作成'); if(th<0) return null;
+    var nm=function(x){ return String(x||'').replace(/[\s\u3000・.,]/g,'').toUpperCase(); }, me=nm(c.applicant); if(!me) return null;
+    var cd=Date.parse(String(c.createdAt||'').slice(0,10)); var from=isNaN(cd)?0:cd-60*86400000;
+    var hit=null;
+    (cData||[]).forEach(function(o){ if(hit || !o || o.id===c.id || nm(o.applicant)!==me) return;
+      var oi=L.indexOf(String(o.status||'')); if(oi<th) return;
+      var od=Date.parse(String(o.createdAt||'').slice(0,10)); if(!isNaN(od) && od<from) return;
+      hit=o; });
+    return hit;
+  }catch(e){ return null; }
+}
 function _coWaitBulkTargets(mode, cb, minDays){   // ver.20261014.01: minDays（省略時3日）
   var key=(mode==='s16')?'1-6企業':'企業押印';
   var list=(cData||[]).filter(function(c){ return String(c.status||'').indexOf(key)>=0 && !_alertSkipCase(c); });   // ver.20261222.19: サンプル・テストは出さない
@@ -142602,7 +142671,7 @@ function coWaitMailBulk(mode, opts){
     var targets=[], noMail=[], sentToday=[];
     all.forEach(function(g){
       if(_only && _only.indexOf(String(g.co.id))<0) return;
-      if(!_only && (!_coDocAutoOk(g.co.id) || _coRepliedOk(g.co.id))) return; // ver.20260903.22: 返信ありは対象外
+      if(!_only && (!_coDocAutoOk(g.co.id) || _coRepliedOk(g.co.id) || (typeof _rmCoHoldOf==='function' && _rmCoHoldOf(g.co.id, mode)))) return;   /* ver.20261225.24: ⏸ 止めている会社は一括催促でも送らない */ // ver.20260903.22: 返信ありは対象外
       if(((coDocCheck[g.co.id]||{})['waitmail::'+mode]||'')===today){ sentToday.push(g.co.name||''); return; } // 当日重複ガード
       if(_coDocMailAddr(g.co)) targets.push(g); else noMail.push(g.co.name||g.co.id);
     });
@@ -142652,7 +142721,7 @@ function coFormMailBulk(opts){
   var targets=[], noMail=[], sentToday=[];
   comps.forEach(function(g){
     if(_only && _only.indexOf(String(g.co.id))<0) return;
-    if(!_only && (!_coDocAutoOk(g.co.id) || _coRepliedOk(g.co.id))) return; // 自動催促OFF・返信ありは対象外
+    if(!_only && (!_coDocAutoOk(g.co.id) || _coRepliedOk(g.co.id) || (typeof _rmCoHoldOf==='function' && _rmCoHoldOf(g.co.id, 'form')))) return;   /* ver.20261225.24: ⏸ 止めている会社は一括催促でも送らない */ // 自動催促OFF・返信ありは対象外
     if(((coDocCheck[g.co.id]||{})['formmail::sent']||'')===today){ sentToday.push(g.co.name||''); return; } // 当日重複ガード
     if(_coDocMailAddr(g.co)) targets.push(g); else noMail.push(g.co.name||g.co.id);
   });
