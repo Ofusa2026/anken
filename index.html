@@ -7535,7 +7535,7 @@ try{
   window.addEventListener('unhandledrejection', function(ev){ __ofErr(ev && ev.reason, 'promise'); });
 }catch(_){}
 // ===== /エラー記録 =====
-var OFUSA_VERSION = 'ver.20261225.36';
+var OFUSA_VERSION = 'ver.20261225.37';
 // ver.20261221.19: AI（Anthropic）の鍵をブラウザに置かない（セキュリティ診断 中-30）。
 //   ブラウザから api.anthropic.com/v1/messages を呼ぶ所は、ここで中継（Edge Function anken-ai-proxy）に送り替える。
 //   鍵はサーバーにだけあり、ログインした職員のトークンで呼ぶ。本文・返事の形は今までと同じなので、各機能はそのまま動く。
@@ -11170,6 +11170,7 @@ function _bnavSlotPick(){
   document.body.appendChild(ov);
 }
 var WHATS_NEW = [
+  { version:'ver.20261225.37', date:'2026-12-25', notify:true, part:false, items:['💴 <b>アールビー・ホスピタリティ（アールビー・ライズ支援）の②支払依頼</b>は、案件がどのグループに紐づいていても <b>LINEグループ「アールビーライズ×大房」</b> に送るようにしました。グループに紐づいていない案件も、これまでは送り先が無く送れませんでしたが、これからは同じところに届きます。①審査完了・支払いの催促・③支払完了・そのほかの連絡は、今までどおり紐づいているグループへ送ります。', '✏️ <b>その②支払依頼の文面</b>を短くしました。先頭に<b>案件名</b>が付き、「どなたがお支払いされるか」の一文・コンビニ／銀行決済の注意・入力エラーの注意・「交付の手続きの前までに〜」・「報告がないと、在留カードの交付に進めません。」は入りません。<b>完了報告のリンクはそのまま</b>です。同じ会社でも<b>株式会社A-station支援の案件は対象外</b>（今までどおり）です。'] },
   { version:'ver.20261225.36', date:'2026-12-25', notify:true, part:false, items:['🔗 <b>AIが作る押印リンクを、複数名でも1つのPDFにまとめる</b>ようにしました。これまでは「お一人ずつリンクが分かれています」と人数分のURLを並べていましたが、案シスの［🔗 まとめて押印リンク］と同じ形で<b>1本のURL</b>にします（<b>お一人ずつのリンクも文に残す</b>ので、1名だけ差し替えたいときも使えます）。<b>建設の委任状は、何名でも1通</b>です。','👥 <b>同じ所属機関で案件名が違う人（第1弾・第2弾など）のサインがそろっていたら、まとめて押印依頼するかAIが提案</b>します。カードに<b>案件ごとの名前の一覧</b>が出て、<b>［✅ まとめて送る］</b>か<b>［📤 この案件だけ］</b>を選べます。<b>勝手にはまとめません</b>（工場・事業所が違って押印する方が別のことがあるため）。','📤 ［この案件だけ］を押すと、<b>ほかの案件の人は押印待ちに戻り、あとで別のカードで出ます</b>。待たせないので、第1弾の押印依頼が遅くなることはありません。','※ 対象は<b>同じ会社・同じ担当</b>で、サインの確認まで済んでいる人だけです。']},
   { version:'ver.20261225.35', date:'2026-12-25', notify:false, part:false, items:['➖ 「終わったもの（今日）」の見出しに出していた英語（Tap a row）を消しました。カンボジアの方の画面は日本語だけにそろえる決まりのためです。'] },
   { version:'ver.20261225.34', date:'2026-12-25', notify:true, part:true, items:['✔ <b>UP書類の確認の「終わったもの（今日）」を見やすくしました</b>（カンボジアの方の画面）。<br>・<b>折りたたみ</b>になりました。ふだんは閉じていて、見出しに<b>「✅ 問題なし ○ ／ ❌ 日本へ ○ ／ 🤖 AI ○」</b>の数が出ます。<br>・長いエラー文が<b>右へはみ出して読めなかったのを直しました</b>。ふだんは1行で、<b>行を押すと全文</b>が出ます。<br>・左の丸い印（❌ ✅ 🤖）と右の時刻で、縦に目で追えるようにしました。❌ を上にまとめています。'] },
@@ -153814,6 +153815,9 @@ async function _lineOfficialSendTextRaw(caseId, text, opts){
   var mapRes=await _sb.from('line_group_cases').select('group_id').eq('case_id', caseId);
   var gids=((mapRes&&mapRes.data)||[]).map(function(r){return r.group_id;});
   gids=_oaExcludeGids(gids, opts);   // ver.20261023.03: 所属機関のグループは申請人の送り先にしない（_nyOfficialSend から）
+  // ver.20261225.37: RBホスピタリティ（アールビー・ライズ支援）の②支払依頼は、紐づけに関係なく決まったグループへ
+  var _rbG=(opts.source==='shinsa_fee_req' && typeof _feeReqGroupOfCase==='function') ? _feeReqGroupOfCase(caseId) : null;
+  if(_rbG) gids=[_rbG.gid];
   if(!gids.length){
     // ver.20260724.18: LINEが無ければChatworkの紐付けを見る（1案件1チャネル制限があるので二重送信にならない）
     var cwRes=await _sb.from('chatwork_room_cases').select('room_id').eq('case_id', caseId);
@@ -158159,10 +158163,33 @@ function _feeCoHead(lc, to){
   var nm=to||(co&&co.name)||String((lc&&lc.company)||'').trim(), me=_feeHeadStaff(lc);
   return (nm?(nm+'\n様\n\n'):'')+'お世話になっております。\n大房行政書士法人'+(me?('の'+me):'')+'です。\n\n';
 }
-function _feeReqTextTo(d, lc){ return (!_feeIsKmt(d) && _feeReqRoute(lc)==='co' ? _feeCoHead(lc) : '')+_feeReqText(d, lc); }
+// ver.20261225.37: RBホスピタリティ（アールビー・ライズ支援）の②支払依頼だけ、送り先と文面を変える
+//   送り先：案件の紐づけに関係なく「アールビーライズ×大房」へ（①審査完了・支払いの催促・③支払完了・そのほかは今までどおり）
+//   文面：先頭に案件名を付けた短い形（二重払いの確認・決済方法の注意・入力エラーの注意・_feePayByLine・「報告がないと〜」は入れない）
+//   会社を足すときはこの表に1行足す（所属機関と登録支援機関の両方が合ったときだけ。同じ会社でも別の支援機関の案件は対象外）
+var FEE_REQ_GROUP_MAP = [
+  { company:'c1785831236464_jp4zmx', companyName:'アールビー・ホスピタリティ株式会社', org:'アールビー・ライズ株式会社', gid:'C436703d7f30ca9bdc8d57c1f04baec7c', gname:'アールビーライズ×大房' }
+];
+function _feeGrpNorm(v){ return String(v||'').replace(/[ 　]/g,''); }
+function _feeReqGroupOf(lc){
+  if(!lc) return null;
+  var cid=String(lc.companyId||''), cnm=_feeGrpNorm(lc.company), og=_feeGrpNorm(lc.org);
+  for(var i=0;i<FEE_REQ_GROUP_MAP.length;i++){
+    var r=FEE_REQ_GROUP_MAP[i];
+    if(og!==_feeGrpNorm(r.org)) continue;
+    if(cid ? (cid===r.company) : (cnm && cnm===_feeGrpNorm(r.companyName))) return r;
+  }
+  return null;
+}
+function _feeReqGroupOfCase(caseId){
+  var lc=(typeof cData!=='undefined'&&cData)?cData.find(function(x){ return x.id===caseId; }):null;
+  return _feeReqGroupOf(lc);
+}
+function _feeReqTextTo(d, lc){ return (!_feeIsKmt(d) && !_feeReqGroupOf(lc) && _feeReqRoute(lc)==='co' ? _feeCoHead(lc) : '')+_feeReqText(d, lc); }   // ver.20261225.37: RBHは案件名だけ（企業あての宛名は付けない）
 function _feeReqText(d, lc){
   var dl=_feeDeadline(d, lc), tk=_feeShowTokurei(d, lc), NL='\n';
-  if(_feeAidemWest(lc)) return _feeReqTextAidem(d, lc, dl);   // ver.20261110.08: アイデムは決まった短い文面（ver.20261119.26: 西だけ。東はほかの支援機関と同じ）
+  if(_feeAidemWest(lc)) return _feeReqTextAidem(d, lc, dl);
+  if(_feeReqGroupOf(lc)) return _feeReqTextRbh(d, lc, dl);   // ver.20261225.37: RBHは案件名つきの短い文面   // ver.20261110.08: アイデムは決まった短い文面（ver.20261119.26: 西だけ。東はほかの支援機関と同じ）
   return _feeName(lc, d)+'の手数料の決済リンクが届きました！'+NL
     +'お支払いの前に、どなたがお支払いされるか（ご本人／会社様など）を、あらためて社内でご確認ください。二重払いや支払い漏れを防ぐためです。'+NL
     +'確認のうえ、下記のリンクからお支払い期限までにお支払いをお願いします。'+NL+NL
@@ -158181,6 +158208,21 @@ function _feeReqText(d, lc){
         +_feeReportUrl(d)+NL
         +'報告がないと、在留カードの交付に進めません。')
       : _feePayByLine(d, lc)+'お支払いが済みましたら、届いた決済完了のメール（@veritrans.jp）を転送するか、画面の写真を送ってください。確認でき次第、交付の手続きに進みます。');
+}
+// ver.20261225.37: RBホスピタリティ（アールビー・ライズ支援）の②支払依頼の文面。先頭に案件名、短い形
+//   完了報告のリンクは残す（支払完了はお客さんの完了報告で付く）。「報告がないと、在留カードの交付に進めません。」は入れない
+function _feeReqTextRbh(d, lc, dl){
+  var NL='\n', tk=_feeShowTokurei(d, lc), nm=String((lc&&lc.name)||'').trim(), rp=_feeReportUrl(d);
+  return (nm ? (nm+NL+NL) : '')
+    +_feeName(lc, d)+'の手数料の決済リンクが届きました！'+NL
+    +'確認のうえ、下記のリンクからお支払い期限までにお支払いをお願いします。'+NL+NL
+    +'【お支払い内容】'+NL
+    +'許可の内容：'+(d.feeApproval||'')+NL
+    +'お支払い金額：'+_feeYen(d.feeAmount)+'円（決済手数料を含みます）'+NL
+    +'お支払い期限：'+_feeYmdJa(dl)+NL
+    +(tk ? ('特例期間：'+_feeYmdJa(tk)+'まで'+NL) : '')
+    +'お支払いはこちら：'+(d.feeUrl||'')
+    +(rp ? (NL+NL+'■お支払いが済んだら、必ずこちらから完了報告をしてください'+NL+rp) : '');
 }
 // ver.20261110.08: 登録支援機関がアイデムの案件（10/1以降の申請）の②支払依頼の文面。アイデムから指定された形のまま
 //   （「どなたがお支払いされるか」の一文・特例期間・完了報告のリンクは入れない）。最後の1行は今までどおり _feePayByLine（郵送交付＝交付の手続きの前まで）
