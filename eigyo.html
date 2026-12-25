@@ -344,7 +344,7 @@ tr.row-over:hover,tr.row-soon:hover{background:#fde8e8;}
     <div>
       <h1 class="page-title">営業管理システム</h1>
       <div class="page-subtitle">登録支援機関登録簿ベースの新規開拓リスト</div>
-      <div class="ver">ver.20261224.01</div>
+      <div class="ver">ver.20261225.01</div>
     </div>
     <div class="toolbar" style="display:none;"></div>
   </div>
@@ -3748,6 +3748,16 @@ function openShareList(){
 }
 function closeShareList(){ switchMain('leads'); }
 function shareSelAll(v){ var cs=document.querySelectorAll('.sharest'); for(var i=0;i<cs.length;i++) cs[i].checked=v; }
+// ver.20261225.01: 一覧の書き出し（CSV・Excel）ができるのは、管理者・管理・営業部・書類部だけ（カンボジアとグループスタッフはできない）。
+//   だれが・何を・何件書き出したかはサーバーに残る（DB：export_check／export_log。セキュリティ診断 中-28・中-20）
+async function _exportOk(what, n){
+  var r=null;
+  try{ r=await _sb.rpc('export_check', { p_what:what, p_count:(n==null?null:n), p_screen:'営シス' }); }catch(e){ r={error:e}; }
+  if(!r || r.error){ alert('いま書き出しの権限を確かめられませんでした。少し待って、もう一度お試しください。'); return false; }
+  if(r.data===true) return true;
+  alert('「'+what+'」の書き出し（CSV・Excel）は、管理・営業部・書類部の人だけができます。\n\n必要なときは、案件の担当の人に頼んでください。');
+  return false;
+}
 function downloadShareCsv(){
   var sel=[]; var cs=document.querySelectorAll('.sharest:checked'); for(var i=0;i<cs.length;i++) sel.push(cs[i].value);
   if(!sel.length){ el('shareMsg').textContent='ステータスを1つ以上選んでください。'; return; }
@@ -3763,8 +3773,9 @@ function downloadShareCsv(){
       else buildCsv();
     });
   }
-  function buildCsv(){
+  async function buildCsv(){
     if(!rows.length){ el('shareMsg').textContent='該当する企業がありませんでした。'; return; }
+    if(!(await _exportOk('共有リスト'+(withTel?'（電話番号つき）':''), rows.length))){ el('shareMsg').textContent=''; return; }
     function esc2(v){ v=(v==null?'':String(v)); return '"'+v.replace(/"/g,'""')+'"'; }
     var header = withTel ? ['企業名','所在地','電話番号'] : ['企業名','所在地'];
     var lines=[header.map(esc2).join(',')];
@@ -6187,8 +6198,9 @@ function runImport(recs){
 }
 
 /* ---------------- CSV出力 ---------------- */
-function exportCsv(){
+async function exportCsv(){
   if(!curRows.length){ showMsg('topMsg','出力する行がありません','err'); return; }
+  if(!(await _exportOk('営業先一覧', curRows.length))) return;
   var cols = ['reg_no','name','entity_type','pref','city','address','tel','rep_name','languages','website','industry','self_support','insured_count','supporter_count','is_listed','status','staff','priority','first_contact_date','first_contact_kind','meeting_date','meeting_kind','next_action_kind','memo'];
   var lines = [cols.join(',')];
   curRows.forEach(function(x){
@@ -6280,8 +6292,9 @@ function removeAttack(reg){
 }
 function exportAttackCsv(){
   var K=attackKind(_attackKind);
-  _sb.from('eigyo_leads').select('reg_no,name,pref,address,tel,status,lead_rank,acquisition_source,staff').eq(K.col,true).order('lead_rank',{ascending:true,nullsFirst:false}).order('name',{ascending:true}).then(function(r){
+  _sb.from('eigyo_leads').select('reg_no,name,pref,address,tel,status,lead_rank,acquisition_source,staff').eq(K.col,true).order('lead_rank',{ascending:true,nullsFirst:false}).order('name',{ascending:true}).then(async function(r){
     var d=(r.data)||[]; if(!d.length){ alert(K.label+'の会社がありません'); return; }
+    if(!(await _exportOk(K.label, d.length))) return;
     function q(v){ v=(v==null?'':String(v)); return '"'+v.replace(/"/g,'""')+'"'; }
     var lines=[['登録番号','会社名','都道府県','住所','電話','ステータス','ランク','獲得経路','担当'].map(q).join(',')];
     d.forEach(function(x){ lines.push([x.reg_no,x.name,x.pref,x.address,x.tel,x.status,x.lead_rank,x.acquisition_source,x.staff].map(q).join(',')); });
@@ -7597,8 +7610,9 @@ function semCallSave(reg){
     });
   });
 }
-function exportSeminarCsv(){
+async function exportSeminarCsv(){
   var d=_semRows||[]; if(!d.length){ alert('データがありません'); return; }
+  if(!(await _exportOk('セミナーの申込一覧', d.length))) return;
   var semMap={}; _seminars.forEach(function(s){ semMap[s.id]=s; });
   function q(v){ v=(v==null?'':String(v)); return '"'+v.replace(/"/g,'""')+'"'; }
   var lines=[['セミナー','申込日時','会社名','出席者','規模','支援人数','出欠','営業ステータス','登録番号','電話','メール','メモ'].map(q).join(',')];

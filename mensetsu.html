@@ -300,7 +300,7 @@ td{padding:9px 10px;border-bottom:1px solid #edf2f7;vertical-align:top;}
     <div>
       <h1 class="page-title" id="pageTitle">応募者一覧</h1>
       <div class="page-subtitle" id="pageSub">中途採用の面接記録（質問と回答・評価・結果）</div>
-      <div class="ver">ver.20261224.09</div>
+      <div class="ver">ver.20261225.01</div>
     </div>
     <div class="toolbar"><button class="btn" onclick="openHp()">📩 HP応募を取込</button><button class="btn" onclick="openCal()">📅 カレンダーから取込 <span id="tbCal" class="badge" style="display:none;background:#e53e3e;color:#fff;margin-left:4px;">0</span></button><button class="btn btn-primary" onclick="openNew()">＋ 新規登録</button></div>
   </div>
@@ -784,8 +784,19 @@ function printSheet(){
 }
 
 /* ---------- CSV ---------- */
-function exportCsv(){
+// ver.20261225.01: 一覧の書き出し（CSV・Excel）ができるのは、管理者・管理・営業部・書類部だけ（カンボジアとグループスタッフはできない）。
+//   だれが・何を・何件書き出したかはサーバーに残る（DB：export_check／export_log。セキュリティ診断 中-28・中-20）
+async function _exportOk(what, n){
+  var r=null;
+  try{ r=await _sb.rpc('export_check', { p_what:what, p_count:(n==null?null:n), p_screen:'面シス' }); }catch(e){ r={error:e}; }
+  if(!r || r.error){ alert('いま書き出しの権限を確かめられませんでした。少し待って、もう一度お試しください。'); return false; }
+  if(r.data===true) return true;
+  alert('「'+what+'」の書き出し（CSV・Excel）は、管理・営業部・書類部の人だけができます。\n\n必要なときは、案件の担当の人に頼んでください。');
+  return false;
+}
+async function exportCsv(){
   var list=filtered(false);
+  if(!(await _exportOk('面接一覧', list.length))) return;
   var head=['面接日','時間','氏名','ふりがな','区分','応募職種','面接','面接官','ステータス','評価','入社可能日','応募経路','電話','メール','総合コメント','記入数'];
   var q=function(v){ v=String(v==null?'':v); return '"'+v.replace(/"/g,'""')+'"'; };
   var lines=[head.map(q).join(',')].concat(list.map(function(a){ var f=filled(a); return [a.interview_date,a.interview_time,a.name,a.kana,a.kind,a.position,a.stage,a.interviewer,a.status,a.evaluation,a.available_date,a.source,a.phone,a.email,a.comment,f[0]+'/'+f[1]].map(q).join(','); }));

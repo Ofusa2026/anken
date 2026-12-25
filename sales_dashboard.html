@@ -171,7 +171,7 @@ table.list tr:hover td { background:#f8fafc; }
   <aside class="side">
     <div class="brand">
       <h1>売上管理システム</h1>
-      <span class="ver">ver.20261210.01</span>
+      <span class="ver">ver.20261225.01</span>
     </div>
     <nav class="nav">
       <div class="nav-item active" data-page="dash" onclick="showPage('dash')"><span class="ic">📊</span><span class="txt">ダッシュボード</span></div>
@@ -1501,7 +1501,17 @@ function mfField(v) {
   const s = String(v == null ? '' : v);
   return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
-function exportMfCsv() {
+// ver.20261225.01: 一覧の書き出し（CSV・Excel）ができるのは、管理者・管理・営業部・書類部だけ（カンボジアとグループスタッフはできない）。
+//   だれが・何を・何件書き出したかはサーバーに残る（DB：export_check／export_log。セキュリティ診断 中-28・中-20）
+async function _exportOk(what, n){
+  var r=null;
+  try{ r=await _sb.rpc('export_check', { p_what:what, p_count:(n==null?null:n), p_screen:'売シス' }); }catch(e){ r={error:e}; }
+  if(!r || r.error){ alert('いま書き出しの権限を確かめられませんでした。少し待って、もう一度お試しください。'); return false; }
+  if(r.data===true) return true;
+  alert('「'+what+'」の書き出し（CSV・Excel）は、管理・営業部・書類部の人だけができます。\n\n必要なときは、案件の担当の人に頼んでください。');
+  return false;
+}
+async function exportMfCsv() {
   const checkedIds = Array.from(document.querySelectorAll('.row-check:checked')).map(c => c.dataset.id);
   const targets = checkedIds.length
     ? sales.filter(s => checkedIds.includes(s.id))
@@ -1542,6 +1552,7 @@ function exportMfCsv() {
     }
   }
   if (rows.length === 1) { toast('明細がありません'); return; }
+  if (!(await _exportOk('マネフォCSV', rows.length - 1))) return;
 
   const csv = rows.map(r => r.map(mfField).join(',')).join('\n');
   const sjis = Encoding.convert(Encoding.stringToCode(csv), { to: 'SJIS', from: 'UNICODE' });
