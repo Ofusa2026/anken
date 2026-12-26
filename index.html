@@ -7550,7 +7550,7 @@ try{
   window.addEventListener('unhandledrejection', function(ev){ __ofErr(ev && ev.reason, 'promise'); });
 }catch(_){}
 // ===== /エラー記録 =====
-var OFUSA_VERSION = 'ver.20261226.02';
+var OFUSA_VERSION = 'ver.20261226.03';
 // ver.20261221.19: AI（Anthropic）の鍵をブラウザに置かない（セキュリティ診断 中-30）。
 //   ブラウザから api.anthropic.com/v1/messages を呼ぶ所は、ここで中継（Edge Function anken-ai-proxy）に送り替える。
 //   鍵はサーバーにだけあり、ログインした職員のトークンで呼ぶ。本文・返事の形は今までと同じなので、各機能はそのまま動く。
@@ -11185,6 +11185,7 @@ function _bnavSlotPick(){
   document.body.appendChild(ov);
 }
 var WHATS_NEW = [
+  { version:'ver.20261226.03', date:'2026-12-26', notify:true, part:false, items:['🖊 <b>案シスの住所が変わってから止まっていた、Saysayの書類を使う所が動くようになりました</b>。電子署名のPDF（Saysayから作る書類）・直接編集版のプレビューです。Saysayの書類は別のサイトなので、Saysayの中で作ってもらって受け取る形にしました'] },
   { version:'ver.20261226.02', date:'2026-12-26', notify:false, part:false, items:['🔧 左のメニューの「🧰 パートの方ご依頼」が、🔔の数が付くと2行に折り返していたのを1行に収まるようにしました'] },
   { version:'ver.20261226.01', date:'2026-12-26', notify:false, part:false, items:['🔧 所属機関の書類チェックの反映を1本にまとめました。ほかの人のチェックを2重に受け取って、バッジと一覧を二度ずつ描き直していたのを直しています（画面の見え方は変わりません）。'] },
   { version:'ver.20261225.50', date:'2026-12-25', notify:true, part:true, items:['🪪 <b>特定在留カード（在留カードとマイナンバーカードが1枚になったカード）の人は、裏はいりません</b>。裏にマイナンバーが書いてあるためです。案シスで作る書類の案内文・催促文で「在留カード（裏）」が入るときは、すぐ下に「特定在留カードの方は、裏はいりません。表だけ送ってください」と出るようにしました。新しい在留カードの写真をお願いする文も同じです。<br>特定在留カードの人は、書類チェックで「在留カード（裏）」を<b>「不要」</b>にしてください。しないと、裏の催促が続きます','🔧 ヒアリングフォームを送る画面で、案内文のボタンを押しても文が出ないことがあったのを直しました'] },
@@ -103446,6 +103447,10 @@ function _ssedPreview(coId, rowId){
   _sb.from('saysay_html_store').select('html,font_size').eq('id',r.id).maybeSingle().then(function(q){
     var html=(q&&q.data&&q.data.html)||'', fs=q&&q.data&&q.data.font_size;
     fr.onload=function(){
+      if(_saysayCross()){   // ver.20261226.03: 別のサイトのときは中を書き換えられないので、Saysay の橋に入れてもらう
+        try{ fr.contentWindow.postMessage({type:'OFUSA_SSED_PREVIEW', html:html, fontSize:fs||''}, new URL(_SAYSAY_ORIGIN).origin); }catch(e){ console.warn('[ssed preview]', e); }
+        return;
+      }
       try{
         var d=fr.contentDocument, pa=d&&d.getElementById('pageArea');
         if(pa){ pa.innerHTML=html; } else if(d){ d.body.innerHTML='<div style="padding:20px;font-family:sans-serif;">書類ページに pageArea が見つからないため、HTMLだけを表示します。</div><div>'+html+'</div>'; }
@@ -203534,6 +203539,37 @@ async function _signSlotsForDocs(docKeys, lang){
 //   担当者のブラウザ（ログイン済み）で描画したHTMLを sign_requests.docs に持たせる。
 //   anken と docs は同一オリジンなので contentDocument から取り出せる。
 var _SAYSAY_ORIGIN='https://ofusa2026.github.io/docs/';
+/* ver.20261226.03: 案シスの住所が ansys.gyosei-cambo.com に変わってから、Saysay は別のサイトになり、Saysay の画面の中（contentDocument）を読めない。
+   別のサイトのときは、Saysay の中の「橋」（ofusa_common.js の OFUSA_RENDER）に頼んで、PDF・HTML を作ってもらって受け取る。
+   ・ログイン：別のサイトの枠の中では Saysay のログインが共有されないので、案シスのログインの鍵を Saysay の住所あてだけに渡す（Saysay は保存しない）。
+   ・同じサイト（前の住所 ofusa2026.github.io/anken で開いたとき）は、今までどおり中を読む。 */
+function _saysayCross(){ try{ return new URL(_SAYSAY_ORIGIN).origin!==location.origin; }catch(e){ return true; } }
+async function _saysayBridgeCall(src, req, timeoutMs){
+  var org=new URL(_SAYSAY_ORIGIN).origin, id='r'+Date.now()+Math.random().toString(36).slice(2,8);
+  var tok=''; try{ var g=await _sb.auth.getSession(); tok=(g&&g.data&&g.data.session&&g.data.session.access_token)||''; }catch(e){}
+  if(!tok) throw new Error('案シスのログインを確かめられませんでした（ログインし直してください）');
+  var fr=document.createElement('iframe');
+  fr.style.cssText='position:fixed;left:-99999px;top:0;width:900px;height:1600px;border:none;';
+  fr.src=src;
+  return await new Promise(function(resolve, reject){
+    var sent=false, fin=false;
+    var end=function(f,v){ if(fin) return; fin=true; window.removeEventListener('message', on); clearTimeout(tm); try{ fr.remove(); }catch(e){} f(v); };
+    var go=function(){ if(sent||fin) return; sent=true;
+      try{ fr.contentWindow.postMessage({type:'OFUSA_AUTH', token:tok}, org);
+           fr.contentWindow.postMessage(Object.assign({type:'OFUSA_RENDER', id:id}, req), org); }catch(e){ end(reject, e); } };
+    var on=function(e){
+      if(e.origin!==org || e.source!==fr.contentWindow || !e.data) return;
+      if(e.data.type==='OFUSA_BRIDGE_READY'){ go(); return; }
+      if(e.data.type==='OFUSA_RENDER_RES' && e.data.id===id){
+        if(e.data.ok) end(resolve, e.data); else end(reject, new Error('Saysay：'+(e.data.error||'作れませんでした')));
+      }
+    };
+    window.addEventListener('message', on);
+    fr.onload=function(){ setTimeout(go, 1500); };   // 「用意ができた」の知らせが来ないとき（古い Saysay が読み込まれたとき）の保険
+    var tm=setTimeout(function(){ end(reject, new Error(sent?'Saysay から返事がありません（時間切れ）。画面を再読み込みして、もう一度おこなってください':'Saysay の書類を開けませんでした')); }, timeoutMs||90000);
+    document.body.appendChild(fr);
+  });
+}
 // ver.20261023.06: 雇用条件セットが未選択か（未選択のときに1番目のセットを勝手に使わない）
 function _empSetUnselected(c){ var v=c&&c.empSetIdx; return v===undefined||v===null||String(v).trim()===''; }
 var _EMPSET_NEED_MSG='雇用条件セットが選ばれていません。\n案件の基本情報で「雇用条件セット」を選んでから、もう一度おこなってください。\n（未選択のまま作ると、1番目のセット＝別の人の条件で書類ができてしまうことがあります）';
@@ -203543,6 +203579,11 @@ function _saysayRenderHtml(caseId, docCode){
     if(_empSetUnselected(c)){ try{ showToast('⚠️ 雇用条件セットを選んでください'); }catch(e){window.__ofErr&&__ofErr(e)} resolve(''); return; }   // ver.20261023.06: 未選択なら送らない
     var info={ caseId:caseId, companyId:(c.companyId||c.company_id||''),
                companyName:(c.company||c.org||''), orgName:(c.org||''), empSetIdx:c.empSetIdx };
+    if(_saysayCross()){   // ver.20261226.03: 別のサイトのときは Saysay の橋で作ってもらう
+      _saysayBridgeCall(_SAYSAY_ORIGIN+docCode+'.html', {mode:'html', info:info}, 30000)
+        .then(function(r){ resolve(r.html||''); }, function(e){ console.error('[saysay] html', e); resolve(''); });
+      return;
+    }
     var fr=document.createElement('iframe');
     fr.style.cssText='position:fixed;left:-99999px;top:0;width:900px;height:1600px;border:none;';
     fr.src=_SAYSAY_ORIGIN+docCode+'.html';
@@ -203700,6 +203741,14 @@ function _signPrefetchStart(caseId, keys){
 }
 async function _saysayRenderPdfB64(caseId, docCode, sLang, fileOverride){
   if(_empSetUnselected((cData||[]).find(function(x){return x.id===caseId;})||{})) throw new Error(_EMPSET_NEED_MSG);   // ver.20261023.06: 部品を読み込む前に止める
+  if(_saysayCross()){   // ver.20261226.03: 別のサイトのときは Saysay の橋で作ってもらう（作り方は下と同じ）
+    var _bc=(cData||[]).find(function(x){return x.id===caseId;})||{};
+    var _binfo={ caseId:caseId, companyId:(_bc.companyId||_bc.company_id||''), companyName:(_bc.company||_bc.org||''), orgName:(_bc.org||''), empSetIdx:_bc.empSetIdx };
+    var _bsrc=_SAYSAY_ORIGIN+(fileOverride || (docCode+((sLang && sLang!=='id')?('_'+sLang):'')+'.html'));
+    var _br=await _saysayBridgeCall(_bsrc, {mode:'pdf', info:_binfo, ori:((_SIGN_DOC_SPEC[docCode]||{}).ori)||''}, 120000);
+    if(!_br.b64) throw new Error('PDFを作成できませんでした（'+docCode+'）');
+    return { b64:_br.b64, pages:_br.pages, place:_br.place||[], anchors:_br.anchors||[] };
+  }
   await loadScript('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js');
   await loadScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
   if(typeof html2canvas!=='function' || !window.jspdf) throw new Error('PDF生成ライブラリの読み込みに失敗しました');
