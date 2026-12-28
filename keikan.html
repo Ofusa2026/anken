@@ -142,13 +142,13 @@ body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto
       <a href="./index.html">📋 案シス（案件管理）</a>
       <a href="./eigyo.html">🤝 営シス（営業管理）</a>
     </nav>
-    <div class="kk-user">👤 <span id="kkUser"></span><br><span id="kkVer">ver.20261224.01</span></div>
+    <div class="kk-user">👤 <span id="kkUser"></span><br><span id="kkVer">ver.20261228.01</span></div>
   </aside>
   <main class="kk-main" id="kkMain"><div style="padding:60px;text-align:center;color:#94a3b8;">読み込み中…</div></main>
 </div>
 <div id="toast"></div>
 <script>
-var OFUSA_VERSION='ver.20261224.01';
+var OFUSA_VERSION='ver.20261228.01';
 var SUPABASE_URL='https://ehwlgbwpycglmopiqyty.supabase.co', SUPABASE_KEY='sb_publishable_3ptyILIpGIcNA5sUBhFMbA_n0VxpY2u';
 var _sb=window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {auth:{persistSession:true, autoRefreshToken:true, detectSessionInUrl:true}, global:{headers:{'x-ofusa-user':encodeURIComponent((function(){ try{ return localStorage.getItem('ofusa_currentUser')||''; }catch(e){ return ''; } })())}, fetch:__ofusaAuthFetch}}); window.__ofusaSb=_sb;   // ver.20261103.01: ログインしていないときはDBに出さない
 var DB_READY=true;
@@ -198,7 +198,7 @@ async function _soRankLoad(force){
     var rows=await _soFetchAll(function(){ return _sb.from('cases').select('id,org,company,app_type,created_at,residence_status,staff,name,applicant').gte('created_at','2026-04-30T15:00:00Z').order('id',{ascending:true}); });
     // ver.20261024.10: 売上＝単価マスタ（price_rules・承認済）の申請費用（税抜）。機関の単価が無いときは「単価を入れる」で入れた額（settings.shien_plan_price）
     var _PR=[], _MAN={};
-    try{ var _pr=await _sb.from('price_rules').select('org_key,app_type,visa,unit_price,channel,approved'); _PR=((_pr&&_pr.data)||[]).filter(function(x){ return x.approved && x.org_key && x.unit_price!=null; }); _PR.forEach(function(x){ x._n=_prOrgNorm(x.org_key); }); }catch(e){}
+    try{ var _pr=await _sb.from('price_rules').select('org_key,app_type,visa,unit_price,channel,approved,kb,tiers'); _PR=((_pr&&_pr.data)||[]).filter(function(x){ return x.approved && x.org_key && x.unit_price!=null; }); _PR.forEach(function(x){ x._n=_prOrgNorm(x.org_key); }); }catch(e){}
     try{ var _pm=await _sb.from('settings').select('value').eq('key','shien_plan_price').maybeSingle(); _MAN=JSON.parse((_pm&&_pm.data&&_pm.data.value)||'{}')||{}; }catch(e){}
     _soRank.priceMan=_MAN;
     // ver.20261024.13: 特定活動→特定技能1号・2号は決定報告が1回だけ（決定報告は特定技能の申請のとき）。
@@ -209,7 +209,7 @@ async function _soRankLoad(force){
       (_tk||[]).forEach(function(c){ var k=_tkKey(c); if(!String(c.applicant||'').trim()) return; if(!_tkLast[k] || c.created_at>_tkLast[k]) _tkLast[k]=c.created_at; }); }catch(e){}
     var _dupN=0;
     // 機関名ごとに1行（同名の重複登録はまとめる）
-    var byName={}, list=[];
+    var byName={}, list=[], _tn=_skTierCounts(rows);
     orgs.forEach(function(o){
       var k=String(o.name||'').trim(); if(!k || _soIsInternal(k)) return;
       if(!byName[k]){ byName[k]={id:o.id, name:k, dn:(o.display_name&&o.display_name!==k)?o.display_name:'', created_at:o.created_at, staff:o.staff||'', handover:o.handover_to||'', lya:null, m:{}}; list.push(byName[k]); }
@@ -231,7 +231,7 @@ async function _soRankLoad(force){
         // ver.20261024.05: 案件数（同じ案件名の複数人材を1件）用
         var _cn=String(c.name||c.id); r.mcs=r.mcs||{}; r.mcs[ym]=r.mcs[ym]||{}; r.mcs[ym][_st]=r.mcs[ym][_st]||{}; r.mcs[ym][_st][_cn]=1;
         // ver.20261024.10: 売上（人材1名ごとの申請費用）
-        var _p=(String(c.app_type||'')==='申請なし')?0:_skPriceOf(c,_PR);
+        var _p=(String(c.app_type||'')==='申請なし')?0:_skPriceOf(c,_PR,_tn);
         if(/特定活動/.test(String(c.residence_status||'')) && String(c.applicant||'').trim()){ var _tl=_tkLast[_tkKey(c)]; if(_tl && _tl>c.created_at){ _p=0; _dupN++; } }
         r.my=r.my||{}; r.my[ym]=r.my[ym]||{}; r.mun=r.mun||{}; r.mun[ym]=r.mun[ym]||{};
         var _ck=String(c.app_type||'')+'|'+_skVisaKey(c.residence_status);
@@ -256,11 +256,18 @@ async function _soRankLoad(force){
 // ver.20261024.10: 売上は保留の機関（単価が決まるまで売上に入れない）
 var _SKP_MONEY_HOLD=/KMT/;   // ver.20261024.14: アイデムは単価が決まったので外す（変更・認定5万円・更新1万円、自前は0.2万円）
 function _skVisaKey(rs){ rs=String(rs||''); if(/技術・人文知識|技人国/.test(rs)) return '技人国'; if(/^特定技能\s*[2２]号/.test(rs)) return '特定技能2号'; if(/^特定技能/.test(rs)) return '特定技能1号'; if(/特定活動/.test(rs)) return '特定活動'; if(/家族滞在/.test(rs)) return '家族滞在'; return rs; }
-function _skPriceOf(c, PR){
+// ver.20261228.01: 人数で変わる単価（案シスと同じ数え方）
+function _skIsEb(x){ return String(x||'').indexOf('イーストブリッジ')>=0; }
+function _prTiers(r){ var t=r&&r.tiers; if(typeof t==='string'){ try{ t=JSON.parse(t); }catch(e){ t=null; } } return (Array.isArray(t)?t:[]).map(function(x){ return {min:parseInt(x&&x.min,10), price:Number(x&&x.price)}; }).filter(function(x){ return x.min>=2 && !isNaN(x.price) && x.price>=0; }).sort(function(a,b){ return a.min-b.min; }); }
+function _prTierPrice(r, n){ var p=(r&&r.unit_price!=null)?Number(r.unit_price):null; _prTiers(r).forEach(function(x){ if((Number(n)||1)>=x.min) p=x.price; }); return p; }
+function _skTierKey(c){ return String(c.name||c.id)+'|'+_prOrgNorm(c.company)+'|'+String(c.app_type||'')+'|'+_skVisaKey(c.residence_status); }
+function _skTierCounts(rows){ var m={}; (rows||[]).forEach(function(c){ var k=_skTierKey(c); m[k]=(m[k]||0)+1; }); return m; }
+function _skPriceOf(c, PR, TN, hit){
   var org=_prOrgNorm(c.org), co=_prOrgNorm(c.company), at=String(c.app_type||''), vs=_skVisaKey(c.residence_status), best=null, bs=-1;
   (PR||[]).forEach(function(r){ if(r._n!==org && r._n!==co) return; if(r.app_type && r.app_type!==at) return; if(r.visa && r.visa!==vs) return;
     var sc=(r._n===org?4:3)+(r.app_type?2:0)+(r.visa?1:0)+(r.channel==='via'?0.5:0); if(sc>bs){ bs=sc; best=r; } });
-  return best?+best.unit_price:null;
+  if(hit) hit.rule=best;
+  return best?+_prTierPrice(best, (TN&&TN[_skTierKey(c)])||1):null;
 }
 async function _skPlanSetPrice(org, v){
   var m=Object.assign({}, _soRank.priceMan||{}); if(v===''||v==null) delete m[org]; else { var n=+v; if(!(n>=0)){ showToast('⚠️ 数字で入れてください'); return; } m[org]=n; }
@@ -679,18 +686,19 @@ async function _skDrLoad(force){
   try{
     var rows=await _soFetchAll(function(){ return _sb.from('cases').select('id,name,org,company,app_type,residence_status,staff,applicant,receipt_date,created_at').gte('receipt_date',Y+'-01-01').lte('receipt_date',Y+'-12-31').order('id',{ascending:true}); });
     var PR=[], MAN={}, KB=[], TK={};
-    try{ var pr=await _sb.from('price_rules').select('org_key,app_type,visa,unit_price,channel,approved'); PR=((pr&&pr.data)||[]).filter(function(x){ return x.approved && x.org_key && x.unit_price!=null; }); PR.forEach(function(x){ x._n=_prOrgNorm(x.org_key); }); }catch(e){}
+    try{ var pr=await _sb.from('price_rules').select('org_key,app_type,visa,unit_price,channel,approved,kb,tiers'); PR=((pr&&pr.data)||[]).filter(function(x){ return x.approved && x.org_key && x.unit_price!=null; }); PR.forEach(function(x){ x._n=_prOrgNorm(x.org_key); }); }catch(e){}
     try{ var pm=await _sb.from('settings').select('value').eq('key','shien_plan_price').maybeSingle(); MAN=JSON.parse((pm&&pm.data&&pm.data.value)||'{}')||{}; }catch(e){}
     try{ KB=(await _soFetchAll(function(){ return _sb.from('support_orgs').select('id,name,kb_price,kb_prices').order('id',{ascending:true}); }))||[]; KB=KB.filter(function(o){ return o.kb_price>0 || (o.kb_prices && Object.keys(o.kb_prices).length); }); }catch(e){}
     var key=function(c){ return String(c.applicant||'').replace(/[\s\u3000]/g,'').toUpperCase()+'|'+String(c.org||'').trim(); };
     try{ ((await _soFetchAll(function(){ return _sb.from('cases').select('id,applicant,org,created_at').ilike('residence_status','特定技能%').order('id',{ascending:true}); }))||[]).forEach(function(c){ if(!String(c.applicant||'').trim()) return; var k=key(c); if(!TK[k] || c.created_at>TK[k]) TK[k]=c.created_at; }); }catch(e){}
-    var cmb={}, L=[];
+    var cmb={}, L=[], _tn=_skTierCounts(rows);
     rows.forEach(function(c){
       var org=String(c.org||'').trim(), ck=String(c.app_type||'')+'|'+_skVisaKey(c.residence_status), x={c:c, org:org, ck:ck, ym:String(c.receipt_date).slice(0,7), staff:String(c.staff||'').replace(/[\s\u3000]+/g,'')||'（担当なし）', hold:_SKP_MONEY_HOLD.test(org)};
       if(String(c.app_type||'')==='申請なし'){ x.p=0; x.src='none'; }
       else if(/特定活動/.test(String(c.residence_status||'')) && String(c.applicant||'').trim() && TK[key(c)] && TK[key(c)]>c.created_at){ x.p=0; x.src='dup'; }
-      else { var p=_skPriceOf(c,PR); if(p!=null){ x.p=p; x.src='master'; if(p>0){ cmb[ck]=cmb[ck]||{s:0,n:0}; cmb[ck].s+=p; cmb[ck].n++; } } }
+      else { var hit={}, p=_skPriceOf(c,PR,_tn,hit); if(p!=null){ x.p=p; x.src='master'; if(p>0){ cmb[ck]=cmb[ck]||{s:0,n:0}; cmb[ck].s+=p; cmb[ck].n++; } } }
       var app=String(c.app_type||''), kb=0; KB.forEach(function(o){ var nm=String(o.name||'').replace(/(株式会社|協同組合)/g,''); if(nm && org.indexOf(nm)>=0){ var v=(o.kb_prices&&o.kb_prices[app])||o.kb_price||0; if(v) kb=v; } }); x.kb=kb;
+      if(x.src==='master' && hit.rule && _skIsEb(hit.rule.org_key) && hit.rule.kb!=null) x.kb=+hit.rule.kb;   // ver.20261228.01: イーストブリッジは単価のKBを引く
       L.push(x);
     });
     var gS=0,gN=0; Object.keys(cmb).forEach(function(k){ gS+=cmb[k].s; gN+=cmb[k].n; }); var G=gN?gS/gN:0;
@@ -2239,12 +2247,13 @@ async function kkMbrLoad(){
       _soFetchAll(function(){ return _sb.from('kokko_status_log').select('id,kokko_case_id,to_status,staff,changed_at').order('id',{ascending:true}); }),
       _soFetchAll(function(){ return _sb.from('kokko_cases').select('id,support_org,company_name,linked_case_ids,shinsei_date,apply_staff,ofusa_staff,status,status_changed_at').order('id',{ascending:true}); }),
       _soFetchAll(function(){ return _sb.from('line_messages').select('id,line_timestamp,text_body').ilike('text_body','%決定報告%').gte('line_timestamp',(+_skPerf.year-1)+'-12-01T00:00:00+09:00').order('id',{ascending:true}); }),
+      _soFetchAll(function(){ return _sb.from('price_rules').select('id,visa,app_type,kb').like('org_key','%イーストブリッジ%').eq('approved',true).not('kb','is',null).order('id',{ascending:true}); }).then(function(r){ KK.ebKb=r||[]; return null; }),
       _sb.from('support_orgs').select('name,kb_price,kb_prices').then(function(r){ return ((r&&r.data)||[]).filter(function(o){ return o.kb_price>0 || (o.kb_prices && Object.keys(o.kb_prices).length); }); }),
       _soFetchAll(function(){ return _sb.from('tsuikan_mails').select('id,kubun,doc_items,lc:mail_data->>linkedCase,sub:mail_data->>sub,dt:mail_data->>date,del:mail_data->>_deleted').order('id',{ascending:true}); })
     ]);
     var o={}; try{ o=JSON.parse((q[0]&&q[0].data&&q[0].data.value)||'{}')||{}; }catch(e){}
     o.target=o.target||{}; o.reports=o.reports||{};
-    KK.mbr=o; KK.mbrNew={plan:(q[1]&&q[1].data)||null, deals:(q[2]&&q[2].data)||[], sales:(q[3]&&q[3].data)||[], kokkoLog:q[5]||[], kokko:q[6]||[], kettei:q[7]||[], kbOrgs:q[8]||[], tsuikan:q[9]||[]}; try{ var tv=q[4]&&q[4].data&&q[4].data.value; KK.mbrTeam=(typeof tv==='string')?JSON.parse(tv):(tv||null); }catch(e){ KK.mbrTeam=null; }
+    KK.mbr=o; KK.mbrNew={plan:(q[1]&&q[1].data)||null, deals:(q[2]&&q[2].data)||[], sales:(q[3]&&q[3].data)||[], kokkoLog:q[5]||[], kokko:q[6]||[], kettei:q[7]||[], kbOrgs:q[9]||[], tsuikan:q[10]||[]}; try{ var tv=q[4]&&q[4].data&&q[4].data.value; KK.mbrTeam=(typeof tv==='string')?JSON.parse(tv):(tv||null); }catch(e){ KK.mbrTeam=null; }
   }catch(e){ KK.mbr={target:{},reports:{}}; KK.mbrNew={plan:null,deals:[],sales:[],kokko:[],kokkoLog:[],kettei:[],kbOrgs:[],tsuikan:[]}; }
   KK.mbrLoading=false; _skRmEigLoad(); kkRender();
 }
@@ -2326,7 +2335,9 @@ function kkKtSkipOrgs(){ var v=KK.mbr&&KK.mbr.ktSkip; return Array.isArray(v)?v:
 function kkKtSetSkip(v){ KK.mbr.ktSkip=String(v||'').split(/[、,，\s]+/).filter(Boolean); kkMbrSave('💾 決定報告をしない取引先を保存しました'); kkRender(); }
 function kkKtParse(msgs, kbOrgs){
   var out=[], z2h=function(t){ return String(t||'').replace(/[０-９]/g,function(d){ return String.fromCharCode(d.charCodeAt(0)-0xFEE0); }).replace(/，/g,','); };
-  var kbOf=function(org, at){ var v=0; (kbOrgs||[]).forEach(function(o){ var nm=String(o.name||'').replace(/(株式会社|協同組合)/g,''); if(nm && String(org).indexOf(nm)>=0){ var x=(o.kb_prices&&o.kb_prices[at])||o.kb_price||0; if(x) v=+x; } }); return v; };
+  var kbOf=function(org, at, vs){
+    if(_skIsEb(org)){ var r=(KK.ebKb||[]).filter(function(x){ return x.app_type===at && x.visa===vs; })[0]; if(r) return +r.kb; }   // ver.20261228.01
+    var v=0; (kbOrgs||[]).forEach(function(o){ var nm=String(o.name||'').replace(/(株式会社|協同組合)/g,''); if(nm && String(org).indexOf(nm)>=0){ var x=(o.kb_prices&&o.kb_prices[at])||o.kb_price||0; if(x) v=+x; } }); return v; };
   (msgs||[]).forEach(function(msg){ var b=String(msg.text_body||''); if(b.indexOf('決定報告')<0) return; var staff=(b.match(/≪([^≫]+)≫/)||[])[1]||'', ym=String(msg.line_timestamp||'').slice(0,7);
     try{ var d=new Date(msg.line_timestamp); d=new Date(d.getTime()+9*3600000); ym=d.getUTCFullYear()+'-'+String(d.getUTCMonth()+1).padStart(2,'0'); }catch(e){}
     var parts=b.split(/登録支援機関名/); parts.shift(); if(!parts.length) parts=[b];
@@ -2335,7 +2346,8 @@ function kkKtParse(msgs, kbOrgs){
       var fm=t.match(/申請費用[：:]\s*([\d,\.]+)\s*(万)?円?[^\n]*?[x×＊*]\s*(\d+)\s*名/); if(fm){ fee=parseFloat(fm[1].replace(/,/g,''))*(fm[2]?10000:1)*(+fm[3]); if(!n) n=+fm[3]; }
       else { var f2=t.match(/申請費用[：:]\s*([\d,\.]+)\s*(万)?/); if(f2) fee=parseFloat(f2[1].replace(/,/g,''))*(f2[2]?10000:1)*(n||1); }
       var names=[], sec=(t.split(/申請人名[：:]/)[1]||'').split(/申請費用|収入印紙|請求先/)[0]; sec.split(/\n/).forEach(function(line){ var x=line.trim(); if(!x || /分かり次第|未定/.test(x)) return; names.push(x); });
-      var kb=Math.min(kbOf(org, at)*(n||0), fee); out.push({ym:ym, at:msg.line_timestamp, staff:staff, org:org, co:co, n:n, fee:fee, kb:kb, net:fee-kb, names:names, appType:at}); }); });
+      var vs=/在留資格・種別[：:]\s*特定技能1号/.test(t)?'特定技能1号':'';
+      var kb=Math.min(kbOf(org, at, vs)*(n||0), fee); out.push({ym:ym, at:msg.line_timestamp, staff:staff, org:org, co:co, n:n, fee:fee, kb:kb, net:fee-kb, names:names, appType:at}); }); });
   return out; }
 function kkKt(){ if(KK._kt && KK._ktSrc===KK.mbrNew) return KK._kt; KK._ktSrc=KK.mbrNew; return KK._kt=kkKtParse(((KK.mbrNew||{}).kettei)||[], ((KK.mbrNew||{}).kbOrgs)||[]); }
 function kkMbrBasis(){ return (KK.mbr&&KK.mbr.basis)==='req'?'req':'app'; }
